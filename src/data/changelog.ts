@@ -4,9 +4,9 @@ export interface Change { date: string; title: string; items: { text: string; hr
 export const changelog: Change[] = [
   {
     date: '2026-12-08',
-    title: 'Seven new learning paths',
+    title: 'Fourteen new learning paths, and every page is now on one',
     items: [
-      { text: 'Design patterns every developer meets, Patterns for services and concurrency, Moving money safely, Apps on bad networks, How search works, Seeing inside a running system, and Messaging and APIs between services. Every payments, mobile and search page now sits on a path, along with 18 of the design patterns.', href: 'paths/' },
+      { text: 'Fourteen new paths: four for design patterns, plus Moving money safely, Apps on bad networks, How search works, Seeing inside a running system, APIs people can depend on, Messaging that survives failure, Networking protocols and routing, Size it and scale it, Distributed systems building blocks and Web app security basics. Every concept and every design pattern is now on at least one path.', href: 'paths/' },
     ],
   },
   {
