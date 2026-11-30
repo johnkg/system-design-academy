@@ -8,6 +8,7 @@ interface LearningPath { id: string; title: string; audience: string; blurb: str
 
 const c = (slug: string): PathStep => ({ kind: 'concept', slug });
 const s = (slug: string): PathStep => ({ kind: 'study', slug });
+const p = (slug: string): PathStep => ({ kind: 'pattern', slug });
 // Labels a step with the day or stage it belongs to.
 const day = (group: string, ...steps: PathStep[]): PathStep[] => steps.map((st) => ({ ...st, group }));
 
@@ -181,5 +182,62 @@ export const paths: LearningPath[] = [
     audience: 'Platform and DevOps',
     blurb: 'Firewalls and NAT, private networks, pools and idle timeouts, TIME_WAIT, packet sizes and floods: the causes behind the errors that do not show up in your code.',
     steps: [c('nat-firewalls-and-security-groups'), c('vpc-vpn-and-private-networking'), c('connection-pooling-and-keep-alive'), c('tcp-states-time-wait-and-port-exhaustion'), c('mtu-fragmentation-and-path-mtu'), c('ddos-and-traffic-filtering')],
+  },
+  {
+    id: 'patterns-every-developer-meets',
+    title: 'Design patterns every developer meets',
+    audience: 'Writing code',
+    blurb: 'Twelve classic patterns in three groups: how objects get made, how they are joined together, and how they share work. Each page shows the tangled version first, then the pattern, with a simulation and a quiz.',
+    steps: [
+      ...day('Making objects', p('factory-method'), p('builder'), p('singleton')),
+      ...day('Joining objects', p('adapter'), p('decorator'), p('facade'), p('proxy')),
+      ...day('Sharing work', p('strategy'), p('observer'), p('command'), p('state'), p('template-method')),
+    ],
+  },
+  {
+    id: 'patterns-for-services-and-concurrency',
+    title: 'Patterns for services and concurrency',
+    audience: 'Going deeper',
+    blurb: 'The patterns behind data access layers, service boundaries and concurrent code: repositories and units of work, translating between models, sidecars and fan-out, and futures, reactors and read-write locks.',
+    steps: [
+      ...day('Data access', p('repository'), p('unit-of-work'), p('data-mapper')),
+      ...day('Between services', p('anti-corruption-layer'), p('backends-for-frontends'), p('sidecar'), p('ambassador'), p('scatter-gather'), p('claim-check')),
+      ...day('Concurrent code', p('future-promise'), p('reactor'), p('read-write-lock')),
+    ],
+  },
+  {
+    id: 'moving-money-safely',
+    title: 'Moving money safely',
+    audience: 'Going deeper',
+    blurb: 'Why money is never a float, how double-entry records keep books balanced, what happens between a card tap and a settled payment, and how a payment system catches its own mistakes.',
+    steps: [c('money-representation-and-rounding'), c('double-entry-bookkeeping'), c('card-payment-lifecycle'), c('tokenization-and-pci-scope'), c('reconciliation-and-settlement'), s('double-entry-ledger'), s('payment-system'), s('stripe-api-rate-limiters-and-idempotency'), s('payment-reconciliation-service'), s('payment-disputes-and-chargebacks')],
+  },
+  {
+    id: 'apps-on-bad-networks',
+    title: 'Apps on bad networks',
+    audience: 'Going deeper',
+    blurb: 'Slow, flaky and missing connections, and what an app does about them: local-first screens, sync queues, push delivery and keeping old app versions working.',
+    steps: [c('unreliable-mobile-networks'), c('local-first-and-optimistic-ui'), c('sync-queues-and-conflict-resolution'), c('push-notifications-delivery'), c('old-app-versions-and-api-compatibility'), s('offline-first-sync-engine'), s('notification-system'), s('mobile-backend-for-frontend'), s('mobile-release-and-rollout-system')],
+  },
+  {
+    id: 'how-search-works',
+    title: 'How search works',
+    audience: 'Going deeper',
+    blurb: 'From an inverted index to a ranked, distributed, fresh and well-measured search system, ending with autocomplete and full case studies.',
+    steps: [c('inverted-indexes-and-text-search'), c('bm25-and-relevance-ranking'), c('segments-and-near-real-time-indexing'), c('distributed-search-scatter-gather'), c('autocomplete-and-typeahead'), c('search-quality-evaluation'), s('search-autocomplete'), s('search-engine'), s('search-relevance-pipeline')],
+  },
+  {
+    id: 'seeing-inside-a-running-system',
+    title: 'Seeing inside a running system',
+    audience: 'Platform and DevOps',
+    blurb: 'Logs, metrics and traces, how to keep them affordable, the signals worth watching, and how to turn them into targets, alerts and health checks that wake people only when it matters.',
+    steps: [c('structured-logging'), c('metrics'), c('cardinality-and-sampling'), c('distributed-tracing'), c('red-use-and-golden-signals'), c('slos-and-error-budgets'), c('alerting'), c('health-checks'), c('synthetic-monitoring-and-rum'), c('profiling-and-flame-graphs'), s('metrics-monitoring'), s('distributed-tracing-system')],
+  },
+  {
+    id: 'messaging-and-apis-between-services',
+    title: 'Messaging and APIs between services',
+    audience: 'Everyone shipping to users',
+    blurb: 'How services talk: API styles, paging and safe updates, changing an API without breaking callers, then queues, delivery guarantees, ordering, bad messages and the outbox.',
+    steps: [c('api-styles'), c('pagination'), c('optimistic-concurrency-and-etags'), c('api-versioning'), c('schema-evolution-and-compatibility'), c('async-apis-and-long-running-operations'), c('webhooks'), c('message-queues'), c('delivery-guarantees'), c('ordering-and-partitioning'), c('dead-letter-queues-and-poison-messages'), c('transactional-outbox')],
   },
 ];

@@ -3,6 +3,13 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-08',
+    title: 'Seven new learning paths',
+    items: [
+      { text: 'Design patterns every developer meets, Patterns for services and concurrency, Moving money safely, Apps on bad networks, How search works, Seeing inside a running system, and Messaging and APIs between services. Every payments, mobile and search page now sits on a path, along with 18 of the design patterns.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-07',
     title: 'Accuracy review of the newest pages',
     items: [
