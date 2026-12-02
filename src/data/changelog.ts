@@ -9,7 +9,7 @@ export const changelog: Change[] = [
       { text: 'Six more pages on how models work and improve: mixture of experts, FlashAttention and memory-efficient attention, chain of thought and test-time compute, alignment (RLHF, DPO and reward hacking), multimodal models and CLIP, and diffusion models. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/mixture-of-experts/' },
       { text: 'Three more on building with models: chunking, re-ranking and hybrid retrieval; LLM-as-judge and benchmark contamination (with pass^k for agents); and speculative decoding.', href: 'concepts/chunking-reranking-and-hybrid-retrieval/' },
       { text: 'Design an AI Customer Support Assistant covers grounded answers, tools with the customer\'s own permissions, a confidence gate and hand-off to people, input and output checks, evaluation, and cost, with a calculator and a simulation of where to set the gate.', href: 'case-studies/ai-customer-support-assistant/' },
-      { text: 'A new learning path, How models get smarter and cheaper, and the new pages are linked from the pages they extend.', href: 'paths/' },
+      { text: 'A new learning path, How models get smarter and cheaper, and the new pages are linked from the pages they extend. All ten new pages were checked by an independent reviewer and carry the accuracy badge.', href: 'paths/' },
     ],
   },
   {
