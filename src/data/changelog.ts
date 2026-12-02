@@ -3,6 +3,13 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-10',
+    title: 'Ten paths through the case studies',
+    items: [
+      { text: 'Every case study is now on a learning path: everyday products, social and media systems, real-time and messaging products, the Google infrastructure papers, storage and databases, data platforms, schedulers and workflows, edge and service infrastructure, money and defence, and observability and ML platforms. Each is ordered from easier to harder.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-09',
     title: 'AI depth, round two: nine concepts and a support-assistant design',
     items: [
