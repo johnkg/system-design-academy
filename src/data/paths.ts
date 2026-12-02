@@ -8,6 +8,7 @@ interface LearningPath { id: string; title: string; audience: string; blurb: str
 
 const c = (slug: string): PathStep => ({ kind: 'concept', slug });
 const s = (slug: string): PathStep => ({ kind: 'study', slug });
+const p = (slug: string): PathStep => ({ kind: 'pattern', slug });
 // Labels a step with the day or stage it belongs to.
 const day = (group: string, ...steps: PathStep[]): PathStep[] => steps.map((st) => ({ ...st, group }));
 
@@ -61,21 +62,21 @@ export const paths: LearningPath[] = [
     title: 'Distributed data and agreement',
     audience: 'Going deeper',
     blurb: 'How copies of data stay consistent, how machines agree on one answer, and the systems built on those tools.',
-    steps: [c('consistency-models'), c('quorums'), c('logical-clocks'), c('leader-election'), c('consensus'), c('leases-and-fencing-tokens'), c('crdts'), s('key-value-store'), s('distributed-lock-service'), s('coordination-service'), s('distributed-sql-database'), s('distributed-transaction-coordinator')],
+    steps: [c('sql-vs-nosql'), c('acid-vs-base'), c('consistency-models'), c('quorums'), c('logical-clocks'), c('leader-election'), c('consensus'), c('leases-and-fencing-tokens'), c('crdts'), c('probabilistic-data-structures'), s('key-value-store'), s('distributed-lock-service'), s('coordination-service'), s('distributed-sql-database'), s('distributed-transaction-coordinator')],
   },
   {
     id: 'inside-the-database',
     title: 'Inside the database',
     audience: 'Going deeper',
     blurb: 'What a database does underneath the SQL: logs, trees, versions and plans, then how whole databases are designed.',
-    steps: [c('write-ahead-log'), c('lsm-trees-vs-b-trees'), c('mvcc-and-isolation-levels'), c('query-planning-and-joins'), c('online-schema-migrations'), c('backups-and-point-in-time-recovery'), s('document-database'), s('wide-column-store'), s('time-series-database'), s('zero-downtime-database-migration')],
+    steps: [c('write-ahead-log'), c('lsm-trees-vs-b-trees'), c('mvcc-and-isolation-levels'), c('query-planning-and-joins'), c('online-schema-migrations'), c('backups-and-point-in-time-recovery'), c('geospatial-indexing'), s('document-database'), s('wide-column-store'), s('time-series-database'), s('zero-downtime-database-migration')],
   },
   {
     id: 'ship-safely',
     title: 'Ship safely',
     audience: 'Platform and DevOps',
     blurb: 'From code in a repository to many machines running it, and how to roll out changes without an outage.',
-    steps: [c('infrastructure-as-code'), c('containers-and-orchestration'), c('blue-green-and-rolling-deployments'), c('feature-flags'), c('canary-deployments'), c('autoscaling'), c('multi-region-failover'), s('ci-cd-system'), s('code-deployment'), s('progressive-delivery-platform'), s('container-orchestrator')],
+    steps: [c('infrastructure-as-code'), c('containers-and-orchestration'), c('blue-green-and-rolling-deployments'), c('feature-flags'), c('canary-deployments'), c('autoscaling'), c('multi-region-failover'), c('gitops'), s('ci-cd-system'), s('code-deployment'), s('progressive-delivery-platform'), s('container-orchestrator')],
   },
   {
     id: 'security-and-trust',
@@ -89,7 +90,7 @@ export const paths: LearningPath[] = [
     title: 'Data platforms',
     audience: 'Data engineers',
     blurb: 'Batches and streams, late data and state, and how warehouses and lakehouses are put together.',
-    steps: [c('batch-vs-stream-processing'), c('mapreduce-and-shuffles'), c('windowing-and-watermarks'), c('stateful-stream-processing'), c('pipeline-orchestration'), c('columnar-formats-and-partitioning'), c('table-formats-and-the-lakehouse'), s('change-data-capture-pipeline'), s('data-warehouse'), s('stream-processing-engine'), s('lakehouse-platform')],
+    steps: [c('batch-vs-stream-processing'), c('mapreduce-and-shuffles'), c('windowing-and-watermarks'), c('stateful-stream-processing'), c('pipeline-orchestration'), c('columnar-formats-and-partitioning'), c('table-formats-and-the-lakehouse'), c('slowly-changing-dimensions'), s('change-data-capture-pipeline'), s('data-warehouse'), s('stream-processing-engine'), s('lakehouse-platform')],
   },
   {
     id: 'ai-systems',
@@ -103,7 +104,7 @@ export const paths: LearningPath[] = [
     title: 'How a language model works',
     audience: 'Going deeper',
     blurb: 'From text to tokens, through attention and training, to sampling, memory and the limits of what a model knows. Then the systems that serve it.',
-    steps: [c('tokens-and-tokenization'), c('attention-and-transformers'), c('how-models-are-trained'), c('sampling-temperature-and-decoding'), c('context-windows-and-long-context'), c('llm-inference-and-kv-cache'), c('quantization-and-model-compression'), c('scaling-laws-and-model-size'), c('hallucination-and-grounding'), c('retrieval-augmented-generation')],
+    steps: [c('tokens-and-tokenization'), c('attention-and-transformers'), c('how-models-are-trained'), c('sampling-temperature-and-decoding'), c('context-windows-and-long-context'), c('llm-inference-and-kv-cache'), c('quantization-and-model-compression'), c('scaling-laws-and-model-size'), c('hallucination-and-grounding'), c('retrieval-augmented-generation'), c('distributed-training-and-parallelism')],
   },
   {
     id: 'building-with-llms',
@@ -124,7 +125,7 @@ export const paths: LearningPath[] = [
     title: 'Big O and the traps that catch people',
     audience: 'Writing code',
     blurb: 'Start with what Big O does and does not say, then the places where cost hides: loops, resizes, hash collisions, deep recursion, worst-case input and memory. Every page counts operations so you can watch the curves cross.',
-    steps: [c('big-o-notation-basics'), c('hidden-complexity-in-loops'), c('amortized-analysis'), c('hash-tables-and-worst-case'), c('recursion-memoization-and-dynamic-programming'), c('sorting-and-searching-complexity'), c('space-time-tradeoffs'), c('trees-graphs-and-worst-case-shapes')],
+    steps: [c('big-o-notation-basics'), c('hidden-complexity-in-loops'), c('amortized-analysis'), c('hash-tables-and-worst-case'), c('recursion-memoization-and-dynamic-programming'), c('sorting-and-searching-complexity'), c('space-time-tradeoffs'), c('trees-graphs-and-worst-case-shapes'), c('choosing-a-data-structure'), c('string-matching-and-regex-backtracking')],
   },
   {
     id: 'concurrent-code',
@@ -152,7 +153,7 @@ export const paths: LearningPath[] = [
     title: 'Design habits for code that stays changeable',
     audience: 'Writing code',
     blurb: 'Small habits that keep each change cheap: say only what you need, keep contracts and errors honest, pass collaborators in, and pay debt back in small steps.',
-    steps: [c('kiss-yagni-and-premature-abstraction'), c('law-of-demeter-and-tell-dont-ask'), c('command-query-separation'), c('design-by-contract-and-defensive-programming'), c('fail-fast-and-error-handling-strategies'), c('least-astonishment-and-interface-design'), c('dependency-injection-and-inversion-of-control'), c('anemic-vs-rich-domain-models'), c('stable-dependencies-and-package-design'), c('technical-debt-and-refactoring')],
+    steps: [c('kiss-yagni-and-premature-abstraction'), c('law-of-demeter-and-tell-dont-ask'), c('command-query-separation'), c('design-by-contract-and-defensive-programming'), c('fail-fast-and-error-handling-strategies'), c('least-astonishment-and-interface-design'), c('dependency-injection-and-inversion-of-control'), c('anemic-vs-rich-domain-models'), c('stable-dependencies-and-package-design'), c('technical-debt-and-refactoring'), c('immutability-and-pure-functions'), c('separation-of-concerns-and-layering')],
   },
   {
     id: 'graphs-and-search',
@@ -181,5 +182,114 @@ export const paths: LearningPath[] = [
     audience: 'Platform and DevOps',
     blurb: 'Firewalls and NAT, private networks, pools and idle timeouts, TIME_WAIT, packet sizes and floods: the causes behind the errors that do not show up in your code.',
     steps: [c('nat-firewalls-and-security-groups'), c('vpc-vpn-and-private-networking'), c('connection-pooling-and-keep-alive'), c('tcp-states-time-wait-and-port-exhaustion'), c('mtu-fragmentation-and-path-mtu'), c('ddos-and-traffic-filtering')],
+  },
+  {
+    id: 'patterns-every-developer-meets',
+    title: 'Design patterns every developer meets',
+    audience: 'Writing code',
+    blurb: 'Twelve classic patterns in three groups: how objects get made, how they are joined together, and how they share work. Each page shows the tangled version first, then the pattern, with a simulation and a quiz.',
+    steps: [
+      ...day('Making objects', p('factory-method'), p('builder'), p('singleton')),
+      ...day('Joining objects', p('adapter'), p('decorator'), p('facade'), p('proxy')),
+      ...day('Sharing work', p('strategy'), p('observer'), p('command'), p('state'), p('template-method')),
+    ],
+  },
+  {
+    id: 'patterns-for-services-and-concurrency',
+    title: 'Patterns for services and concurrency',
+    audience: 'Going deeper',
+    blurb: 'The patterns behind data access layers, service boundaries and concurrent code: repositories and units of work, translating between models, sidecars and fan-out, and futures, reactors and read-write locks.',
+    steps: [
+      ...day('Data access', p('repository'), p('unit-of-work'), p('data-mapper')),
+      ...day('Between services', p('anti-corruption-layer'), p('backends-for-frontends'), p('sidecar'), p('ambassador'), p('scatter-gather'), p('claim-check')),
+      ...day('Concurrent code', p('future-promise'), p('reactor'), p('read-write-lock')),
+    ],
+  },
+  {
+    id: 'moving-money-safely',
+    title: 'Moving money safely',
+    audience: 'Going deeper',
+    blurb: 'Why money is never a float, how double-entry records keep books balanced, what happens between a card tap and a settled payment, and how a payment system catches its own mistakes.',
+    steps: [c('money-representation-and-rounding'), c('double-entry-bookkeeping'), c('card-payment-lifecycle'), c('tokenization-and-pci-scope'), c('reconciliation-and-settlement'), s('double-entry-ledger'), s('payment-system'), s('stripe-api-rate-limiters-and-idempotency'), s('payment-reconciliation-service'), s('payment-disputes-and-chargebacks')],
+  },
+  {
+    id: 'apps-on-bad-networks',
+    title: 'Apps on bad networks',
+    audience: 'Going deeper',
+    blurb: 'Slow, flaky and missing connections, and what an app does about them: local-first screens, sync queues, push delivery and keeping old app versions working.',
+    steps: [c('unreliable-mobile-networks'), c('local-first-and-optimistic-ui'), c('sync-queues-and-conflict-resolution'), c('push-notifications-delivery'), c('old-app-versions-and-api-compatibility'), s('offline-first-sync-engine'), s('notification-system'), s('mobile-backend-for-frontend'), s('mobile-release-and-rollout-system')],
+  },
+  {
+    id: 'how-search-works',
+    title: 'How search works',
+    audience: 'Going deeper',
+    blurb: 'From an inverted index to a ranked, distributed, fresh and well-measured search system, ending with autocomplete and full case studies.',
+    steps: [c('inverted-indexes-and-text-search'), c('bm25-and-relevance-ranking'), c('segments-and-near-real-time-indexing'), c('distributed-search-scatter-gather'), c('autocomplete-and-typeahead'), c('search-quality-evaluation'), s('search-autocomplete'), s('search-engine'), s('search-relevance-pipeline')],
+  },
+  {
+    id: 'seeing-inside-a-running-system',
+    title: 'Seeing inside a running system',
+    audience: 'Platform and DevOps',
+    blurb: 'Logs, metrics and traces, how to keep them affordable, the signals worth watching, and how to turn them into targets, alerts and health checks that wake people only when it matters.',
+    steps: [c('structured-logging'), c('metrics'), c('cardinality-and-sampling'), c('distributed-tracing'), c('red-use-and-golden-signals'), c('slos-and-error-budgets'), c('alerting'), c('health-checks'), c('synthetic-monitoring-and-rum'), c('profiling-and-flame-graphs'), s('metrics-monitoring'), s('distributed-tracing-system')],
+  },
+  {
+    id: 'apis-people-can-depend-on',
+    title: 'APIs people can depend on',
+    audience: 'Everyone shipping to users',
+    blurb: 'API styles, a gateway and the GraphQL N+1 trap, paging and safe updates, then changing an API without breaking callers, long-running work and webhooks.',
+    steps: [c('api-styles'), c('graphql-n-plus-one-and-dataloader'), c('api-gateway'), c('pagination'), c('optimistic-concurrency-and-etags'), c('api-versioning'), c('schema-evolution-and-compatibility'), c('async-apis-and-long-running-operations'), c('webhooks')],
+  },
+  {
+    id: 'messaging-that-survives-failure',
+    title: 'Messaging that survives failure',
+    audience: 'Going deeper',
+    blurb: 'Queues and publish-subscribe, what delivery guarantees really promise, ordering, bad messages and the outbox, then events as the source of truth, CQRS and sagas.',
+    steps: [c('message-queues'), c('pub-sub'), c('delivery-guarantees'), c('ordering-and-partitioning'), c('dead-letter-queues-and-poison-messages'), c('transactional-outbox'), c('event-sourcing'), c('cqrs'), c('saga')],
+  },
+  {
+    id: 'rest-of-the-classic-patterns',
+    title: 'The rest of the classic patterns',
+    audience: 'Going deeper',
+    blurb: 'The remaining Gang of Four patterns: families of objects, copies, trees, bridges and shared state, then chains of handlers, mediators, snapshots, iteration, visiting and little languages.',
+    steps: [
+      ...day('Making and shaping objects', p('abstract-factory'), p('prototype'), p('bridge'), p('composite'), p('flyweight')),
+      ...day('Behaviour between objects', p('chain-of-responsibility'), p('mediator'), p('memento'), p('iterator'), p('visitor'), p('interpreter')),
+    ],
+  },
+  {
+    id: 'patterns-for-rules-resources-and-threads',
+    title: 'Patterns for rules, resources and threads',
+    audience: 'Going deeper',
+    blurb: 'Small patterns that pay off in real code: rules you can combine, an object that does nothing safely, pools for costly objects, a thread that owns its state, and lazy initialisation done right.',
+    steps: [p('specification'), p('null-object'), p('object-pool'), p('active-object'), p('double-checked-locking')],
+  },
+  {
+    id: 'networking-protocols-and-routing',
+    title: 'Networking: protocols and routing',
+    audience: 'Platform and DevOps',
+    blurb: 'TCP or UDP, how TCP shares a link, how HTTP changed across versions, what proxies do, real-time channels, and how addresses and routes steer traffic.',
+    steps: [c('tcp-vs-udp'), c('tcp-congestion-control'), c('http-versions'), c('proxies'), c('real-time-communication'), c('cidr-and-subnetting'), c('anycast-and-bgp-routing')],
+  },
+  {
+    id: 'size-it-and-scale-it',
+    title: 'Size it and scale it',
+    audience: 'Start here',
+    blurb: 'Estimate the load first, then choose between a bigger machine and more machines, keep caches from stampeding, understand queues and tail latency, and watch the bill.',
+    steps: [c('back-of-the-envelope-estimation'), c('horizontal-vs-vertical-scaling'), c('cache-eviction-stampedes-and-write-policies'), c('queueing-theory-and-littles-law'), c('hedged-requests-and-tail-latency'), c('cloud-cost-management')],
+  },
+  {
+    id: 'distributed-systems-building-blocks',
+    title: 'Distributed systems building blocks',
+    audience: 'Going deeper',
+    blurb: 'The small mechanisms inside large systems: unique ids, finding services, detecting failed nodes, spreading news by gossip, repairing copies with Merkle trees, and agreeing with two-phase commit.',
+    steps: [c('unique-id-generation'), c('service-discovery'), c('failure-detection'), c('gossip-protocol'), c('merkle-trees-and-anti-entropy'), c('two-phase-commit')],
+  },
+  {
+    id: 'web-app-security-basics',
+    title: 'Web app security basics',
+    audience: 'Everyone shipping to users',
+    blurb: 'Who may do what, and the three classic ways web apps get attacked: injected code, cross-site requests and loosened browser rules.',
+    steps: [c('authentication-and-authorization'), c('access-control-models'), c('injection-and-xss'), c('csrf-and-cors')],
   },
 ];
