@@ -3,6 +3,16 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-09',
+    title: 'AI depth, round two: nine concepts and a support-assistant design',
+    items: [
+      { text: 'Six more pages on how models work and improve: mixture of experts, FlashAttention and memory-efficient attention, chain of thought and test-time compute, alignment (RLHF, DPO and reward hacking), multimodal models and CLIP, and diffusion models. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/mixture-of-experts/' },
+      { text: 'Three more on building with models: chunking, re-ranking and hybrid retrieval; LLM-as-judge and benchmark contamination (with pass^k for agents); and speculative decoding.', href: 'concepts/chunking-reranking-and-hybrid-retrieval/' },
+      { text: 'Design an AI Customer Support Assistant covers grounded answers, tools with the customer\'s own permissions, a confidence gate and hand-off to people, input and output checks, evaluation, and cost, with a calculator and a simulation of where to set the gate.', href: 'case-studies/ai-customer-support-assistant/' },
+      { text: 'A new learning path, How models get smarter and cheaper, and the new pages are linked from the pages they extend.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-08',
     title: 'Fourteen new learning paths, and every page is now on one',
     items: [

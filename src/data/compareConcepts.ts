@@ -260,6 +260,19 @@ export const problems: Problem[] = [
   { text: 'Search over millions of vectors must be fast and fit in memory', patterns: [
     { slug: 'vector-index-internals', why: 'IVF, HNSW and product quantization trade a little recall for speed and memory.' },
     { slug: 'embeddings-and-vector-search', why: 'Start with how embeddings turn meaning into distance.' } ] },
+  { text: 'My assistant misses exact terms, or the right passage is found but ranked too low', patterns: [
+    { slug: 'chunking-reranking-and-hybrid-retrieval', why: 'Combine keyword and embedding search, choose chunk size and overlap, and re-rank a short list, measuring retrieval on its own.' },
+    { slug: 'bm25-and-relevance-ranking', why: 'Keyword scoring catches exact codes and names that embeddings can blur.' },
+    { slug: 'search-quality-evaluation', why: 'Use a labelled set of questions to see which change actually moved recall.' } ] },
+  { text: 'I need to trust a model-graded score, a public benchmark or an agent test', patterns: [
+    { slug: 'llm-as-judge-and-benchmark-contamination', why: 'Give win rates an error bar, check for leaked test questions, and report pass^k for agents that must succeed every run.' },
+    { slug: 'model-evaluation-and-drift', why: 'Compare old and new on the same test set, then watch live traffic.' } ] },
+  { text: 'Text generation is slow even though the GPU has spare capacity', patterns: [
+    { slug: 'speculative-decoding', why: 'A small draft model proposes tokens and the large model checks them in one pass, with the same output distribution.' },
+    { slug: 'flash-attention-and-memory-efficient-attention', why: 'Compute attention in tiles so the large score matrix is never written to slow memory.' } ] },
+  { text: 'I want a more capable model without paying for every parameter on every token', patterns: [
+    { slug: 'mixture-of-experts', why: 'A router sends each token to a few experts, so total parameters grow faster than the work per token.' },
+    { slug: 'chain-of-thought-and-test-time-compute', why: 'Spend more compute at answer time, with reasoning steps or several samples and a vote.' } ] },
 ];
 
 export const confusions: Confusion[] = [

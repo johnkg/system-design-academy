@@ -97,7 +97,7 @@ export const paths: LearningPath[] = [
     title: 'AI systems in production',
     audience: 'New',
     blurb: 'Retrieval, serving, caching, safety and evaluation for language models, from the concepts to full platforms.',
-    steps: [c('embeddings-and-vector-search'), c('retrieval-augmented-generation'), c('llm-inference-and-kv-cache'), c('continuous-batching-and-model-serving'), c('llm-caching-and-routing'), c('guardrails-and-prompt-injection'), c('model-evaluation-and-drift'), s('vector-database'), s('rag-platform'), s('llm-inference-gateway'), s('ai-agent-orchestration-platform')],
+    steps: [c('embeddings-and-vector-search'), c('retrieval-augmented-generation'), c('llm-inference-and-kv-cache'), c('continuous-batching-and-model-serving'), c('chunking-reranking-and-hybrid-retrieval'), c('llm-caching-and-routing'), c('guardrails-and-prompt-injection'), c('model-evaluation-and-drift'), c('llm-as-judge-and-benchmark-contamination'), s('vector-database'), s('rag-platform'), s('llm-inference-gateway'), s('ai-agent-orchestration-platform'), s('ai-customer-support-assistant')],
   },
   {
     id: 'how-llms-work',
@@ -111,7 +111,14 @@ export const paths: LearningPath[] = [
     title: 'Building with language models',
     audience: 'Going deeper',
     blurb: 'Choose between prompting, retrieval and fine-tuning, get reliable output, add tools, and keep the whole system trustworthy. Ends with two platform designs.',
-    steps: [c('prompting-vs-fine-tuning-vs-rag'), c('structured-output-and-function-calling'), c('agents-and-tool-use'), c('retrieval-augmented-generation'), c('fine-tuning-and-lora'), c('vector-index-internals'), c('training-serving-skew'), c('model-evaluation-and-drift'), c('guardrails-and-prompt-injection'), s('rag-platform'), s('llm-inference-gateway'), s('model-fine-tuning-pipeline'), s('code-assistant-backend')],
+    steps: [c('prompting-vs-fine-tuning-vs-rag'), c('structured-output-and-function-calling'), c('agents-and-tool-use'), c('retrieval-augmented-generation'), c('chunking-reranking-and-hybrid-retrieval'), c('fine-tuning-and-lora'), c('vector-index-internals'), c('training-serving-skew'), c('model-evaluation-and-drift'), c('llm-as-judge-and-benchmark-contamination'), c('guardrails-and-prompt-injection'), s('rag-platform'), s('llm-inference-gateway'), s('model-fine-tuning-pipeline'), s('code-assistant-backend'), s('ai-customer-support-assistant')],
+  },
+  {
+    id: 'smarter-and-cheaper-models',
+    title: 'How models get smarter and cheaper',
+    audience: 'Going deeper',
+    blurb: 'The ideas behind recent progress: experts that share the work, attention that fits in memory, models that think before answering, tuning from preferences, images and text in one space, diffusion, and decoding faster without changing the output.',
+    steps: [c('mixture-of-experts'), c('flash-attention-and-memory-efficient-attention'), c('speculative-decoding'), c('chain-of-thought-and-test-time-compute'), c('alignment-rlhf-dpo-and-reward-hacking'), c('multimodal-models-and-clip'), c('diffusion-models')],
   },
   {
     id: 'solid-and-beyond',
