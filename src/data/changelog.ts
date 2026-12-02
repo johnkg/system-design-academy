@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-11',
+    title: 'AI depth, round three: memory, search, distillation, GraphRAG and a voice assistant',
+    items: [
+      { text: 'Four new AI concepts: agent memory and planning, tree search and process verification, distillation and synthetic data, and GraphRAG for questions about a whole collection. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/agent-memory-and-planning/' },
+      { text: 'Design a Voice Assistant Backend covers wake words on the device, streaming recognition, routing, speaking the reply while it is being written, interruptions, privacy and fallbacks, with a calculator and a simulation of the 1.2 second latency budget.', href: 'case-studies/voice-assistant-backend/' },
+    ],
+  },
+  {
     date: '2026-12-10',
     title: 'Ten paths through the case studies, and a better Review page',
     items: [
