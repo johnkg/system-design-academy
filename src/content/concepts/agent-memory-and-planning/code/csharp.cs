@@ -1,4 +1,4 @@
-// Memory retrieval score, reflection trigger and the cost of retries, on fixed numbers so that the output is the same every run.
+// Memory retrieval score, reflection trigger and an illustrative retry model, on fixed numbers so that the output is the same every run.
 using System;
 using System.Globalization;
 using System.Linq;
@@ -38,7 +38,7 @@ public static class Program
         }
         Console.WriteLine($"reflection after {events} events (importance sum {total})");
 
-        // Retrying a task that succeeds 50 percent of the time, with and without notes that raise it by 15 points per failure.
+        // Illustrative toy model, not from the Reflexion paper: a task that succeeds 50 percent of the time, retried with and without notes that are assumed to raise the chance by 15 points per failure.
         foreach (var attempts in new[] { 1, 2, 3 })
         {
             var plain = 1 - Math.Pow(0.5, attempts);

@@ -1,4 +1,4 @@
-// Memory retrieval score, reflection trigger and the cost of retries, on fixed numbers so that the output is the same every run.
+// Memory retrieval score, reflection trigger and an illustrative retry model, on fixed numbers so that the output is the same every run.
 const DECAY = 0.995; // recency decay per hour since a memory was last used
 // Each memory: [what happened, hours since last used, importance 1 to 10, relevance to the current question 0 to 1].
 const MEMORIES = [
@@ -25,7 +25,7 @@ for (const importance of Array(10).fill([8, 3, 5, 9, 2, 7]).flat()) {
 }
 console.log(`reflection after ${events} events (importance sum ${total})`);
 
-// Retrying a task that succeeds 50 percent of the time, with and without notes that raise it by 15 points per failure.
+// Illustrative toy model, not from the Reflexion paper: a task that succeeds 50 percent of the time, retried with and without notes that are assumed to raise the chance by 15 points per failure.
 for (const attempts of [1, 2, 3]) {
   const plain = 1 - 0.5 ** attempts;
   let chanceAllFail = 1.0, p = 0.5;
