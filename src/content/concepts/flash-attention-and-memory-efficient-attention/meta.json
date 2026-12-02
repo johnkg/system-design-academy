@@ -1,0 +1,153 @@
+{
+  "name": "FlashAttention and Memory-Efficient Attention",
+  "area": "aifoundations",
+  "difficulty": "advanced",
+  "intent": "Understand why standard attention is limited by memory traffic rather than arithmetic, how tiling and a running softmax compute exactly the same result without writing the big score matrix out, and what that does and does not save.",
+  "scenario": "A team doubles the context length of a training run and the attention layers become the slowest and most memory-hungry part, even though the arithmetic has not grown that much. Swapping in a tiled attention kernel gives the same numbers, uses much less memory and runs faster, but the work still grows with the square of the length.",
+  "problem": "Attention computes a score for every pair of positions, so the score matrix has N x N entries. A straightforward implementation writes that matrix to the GPU main memory, reads it back for the softmax, writes the result and reads it again to multiply by the values. These trips between slow main memory and fast on-chip memory, not the arithmetic itself, often set the speed, and the matrix itself makes memory grow with the square of the length.",
+  "howItWorks": [
+    {
+      "title": "Standard attention moves a large matrix around",
+      "text": "The scores for N positions form an N x N matrix. Standard attention computes it, stores it in the GPU high bandwidth memory (HBM), reads it back to apply the softmax, stores that, and reads it again to weight the values. For a sequence of 8192 positions and 2 bytes per score, one head holds 128 MiB of scores."
+    },
+    {
+      "title": "Many operations are limited by memory, not arithmetic",
+      "text": "An operation is memory-bound when the time it takes is set by the number of memory accesses rather than by the number of calculations. The FlashAttention paper argues that attention is often memory-bound, and that the missing principle is to make attention algorithms IO-aware: to count reads and writes between the large, slower HBM and the small, much faster on-chip SRAM."
+    },
+    {
+      "title": "Tiling: work on one block at a time in fast memory",
+      "text": "FlashAttention splits the queries, keys and values into blocks. It loads a block of keys and values into SRAM, and for each block of queries it computes that tile of scores on chip, updates the output and moves on. The full N x N matrix is never written out to HBM."
+    },
+    {
+      "title": "A running softmax makes the blocks add up exactly",
+      "text": "A softmax needs the sum over a whole row, but the blocks arrive one at a time. The trick is to keep, for each row, a running maximum, a running sum of exponentials and a running weighted output. When a later block has a larger maximum, the old sum and output are scaled down by the exponential of the difference. In the sample code the scores 1.0, 0.5, 2.0, -1.0, 3.0 and 0.1 are processed in 3 blocks of 2: the maximum rises from 1.0 to 2.0 to 3.0, the old parts are scaled by 0.368 twice, and the final output is 4.104, the same as computing the softmax over the whole row at once."
+    },
+    {
+      "title": "The backward pass recomputes instead of storing",
+      "text": "Training also needs the attention matrix in the backward pass. Instead of storing it, FlashAttention keeps only the softmax normalisation statistics from the forward pass and recomputes the scores on chip. The paper notes that this uses more arithmetic but is faster than reading the stored matrix from HBM."
+    },
+    {
+      "title": "What it gives, and what it does not",
+      "text": "The result is exact attention, not an approximation. The extra memory needed grows linearly with the sequence length instead of quadratically. The paper reports speedups for the models it tested: 15 percent on BERT-large at length 512 against a record MLPerf training time, 3 times on GPT-2 at length 1K, and up to 7.6 times on the attention computation for GPT-2. The number of scores computed is still N x N, so the arithmetic still grows with the square of the length."
+    }
+  ],
+  "pros": [
+    "Exact: the output is the same attention, not an approximation, so quality does not change",
+    "Extra memory grows linearly with the sequence length instead of with its square, which makes longer contexts fit",
+    "Faster in wall-clock time on the paper's tested models because it moves far less data between HBM and SRAM",
+    "No change to the model: it replaces the attention computation inside each layer"
+  ],
+  "cons": [
+    "It does not reduce the arithmetic: the work still grows with the square of the sequence length",
+    "It needs a carefully written kernel that fits a particular memory hierarchy, so the benefit depends on the hardware and the sequence length",
+    "The backward pass does extra arithmetic to recompute scores, trading compute for memory traffic",
+    "The gain you measure on one model and one GPU does not carry over unchanged to another setup"
+  ],
+  "whenToUse": [
+    "You train or run a transformer with long sequences, where the score matrix dominates memory and memory traffic",
+    "You want exact attention with less memory rather than an approximation that may change quality",
+    "Your framework already offers a fused attention kernel for your hardware; use it"
+  ],
+  "whenNotToUse": [
+    "Do not expect it to make very long contexts cheap: the work still grows with the square of the length",
+    "Do not rely on the speedups reported for one model and length when planning capacity; measure on your own setup",
+    "Do not write your own tiled kernel unless you need to: use a maintained implementation"
+  ],
+  "pitfalls": [
+    "Believing tiled attention is an approximation, or that it is linear in compute",
+    "Counting only floating point operations when estimating speed, and ignoring memory traffic",
+    "Quoting the paper's best speedup (7.6 times on the attention computation) as the end-to-end gain",
+    "Forgetting that the key-value cache for generation is a separate memory cost that this method does not remove"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "attention-and-transformers"
+    },
+    {
+      "kind": "concept",
+      "slug": "context-windows-and-long-context"
+    },
+    {
+      "kind": "concept",
+      "slug": "llm-inference-and-kv-cache"
+    },
+    {
+      "kind": "concept",
+      "slug": "continuous-batching-and-model-serving"
+    },
+    {
+      "kind": "concept",
+      "slug": "distributed-training-and-parallelism"
+    },
+    {
+      "kind": "concept",
+      "slug": "scaling-laws-and-model-size"
+    }
+  ],
+  "roles": [
+    {
+      "id": "hbm",
+      "label": "HBM",
+      "description": "The large, slower main memory of the GPU where the full matrices live"
+    },
+    {
+      "id": "sram",
+      "label": "SRAM tile",
+      "description": "The small, much faster on-chip memory that holds one block at a time"
+    },
+    {
+      "id": "softmax",
+      "label": "Running softmax",
+      "description": "Keeps a running maximum, sum and output so that blocks can be combined exactly"
+    },
+    {
+      "id": "output",
+      "label": "Output",
+      "description": "The attention result, written once to HBM at the end"
+    }
+  ],
+  "sources": [
+    {
+      "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+      "publisher": "Dao et al., NeurIPS 2022 (arXiv 2205.14135)",
+      "year": 2022,
+      "url": "https://arxiv.org/abs/2205.14135"
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A team replaces standard attention with a tiled, exact kernel and doubles their sequence length. What should they expect for the work and the memory?",
+      "options": [
+        "The scores computed still grow with the square of the length, but the extra memory and the memory traffic are much smaller",
+        "The work becomes linear in the sequence length, so doubling the length only doubles the time",
+        "The results change slightly, because tiling approximates the softmax",
+        "Nothing changes, because the kernel only affects the backward pass"
+      ],
+      "answer": 0,
+      "explanation": "Tiling avoids writing the N x N matrix to main memory, so extra memory grows linearly and far less data moves. It still computes every score, so the arithmetic grows with the square of the length. The method is exact, so the results do not change."
+    },
+    {
+      "question": "A softmax needs the sum over a whole row of scores, but the tiled method sees only one block at a time. How does it still get the exact answer?",
+      "options": [
+        "It keeps a running maximum and sum for each row and rescales the earlier parts when a later block has a larger maximum",
+        "It estimates the sum from the first block and ignores the rest",
+        "It writes the whole row back to main memory after all, but only for the softmax step",
+        "It drops the scores that are smaller than the running maximum"
+      ],
+      "answer": 0,
+      "explanation": "Each block updates a running maximum, a running sum of exponentials and a running output. If the maximum grows, the old sum and output are multiplied by the exponential of the old maximum minus the new maximum, which gives exactly the same result as one pass over the whole row."
+    },
+    {
+      "question": "In training, the FlashAttention backward pass recomputes the scores instead of reading a stored attention matrix. Why does that make it faster?",
+      "options": [
+        "Recomputing on chip costs some extra arithmetic but avoids reading a large matrix from slow main memory",
+        "Recomputing needs fewer arithmetic operations than reading from memory",
+        "The stored matrix would be inexact, so it must be recomputed",
+        "Recomputing lets the backward pass skip the softmax"
+      ],
+      "answer": 0,
+      "explanation": "The paper notes that recomputation raises the number of floating point operations but is faster than reading the stored matrix, because the step is limited by memory traffic. It also saves the memory the stored matrix would occupy."
+    }
+  ]
+}
