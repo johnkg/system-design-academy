@@ -4,9 +4,10 @@ export interface Change { date: string; title: string; items: { text: string; hr
 export const changelog: Change[] = [
   {
     date: '2026-12-10',
-    title: 'Ten paths through the case studies',
+    title: 'Ten paths through the case studies, and a better Review page',
     items: [
       { text: 'Every case study is now on a learning path: everyday products, social and media systems, real-time and messaging products, the Google infrastructure papers, storage and databases, data platforms, schedulers and workflows, edge and service infrastructure, money and defence, and observability and ML platforms. Each is ordered from easier to harder.', href: 'paths/' },
+      { text: 'The Review page can now be limited to one topic group (an area, the design patterns or the case studies), run in rounds of 5, 10 or 20 questions, and shows how many days in a row you have finished a round.', href: 'review/' },
     ],
   },
   {
