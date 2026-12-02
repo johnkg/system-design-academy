@@ -32,7 +32,7 @@ public static class Program
     public static void Main()
     {
         Console.WriteLine($"per {Bands.Sum(b => b.Questions)} conversations: a wrong answer costs ${WrongCost}, a hand-off costs ${HandoffCost}");
-        string bestLabel = null;
+        string? bestLabel = null;
         var bestCost = 0;
         foreach (var (label, threshold) in new[] { ("no gate", 0), ("gate 0.5", 50), ("gate 0.7", 70), ("gate 0.9", 90) })
         {
