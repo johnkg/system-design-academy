@@ -260,6 +260,31 @@ export const problems: Problem[] = [
   { text: 'Search over millions of vectors must be fast and fit in memory', patterns: [
     { slug: 'vector-index-internals', why: 'IVF, HNSW and product quantization trade a little recall for speed and memory.' },
     { slug: 'embeddings-and-vector-search', why: 'Start with how embeddings turn meaning into distance.' } ] },
+  { text: 'My assistant misses exact terms, or the right passage is found but ranked too low', patterns: [
+    { slug: 'chunking-reranking-and-hybrid-retrieval', why: 'Combine keyword and embedding search, choose chunk size and overlap, and re-rank a short list, measuring retrieval on its own.' },
+    { slug: 'bm25-and-relevance-ranking', why: 'Keyword scoring catches exact codes and names that embeddings can blur.' },
+    { slug: 'search-quality-evaluation', why: 'Use a labelled set of questions to see which change actually moved recall.' } ] },
+  { text: 'I need to trust a model-graded score, a public benchmark or an agent test', patterns: [
+    { slug: 'llm-as-judge-and-benchmark-contamination', why: 'Give win rates an error bar, check for leaked test questions, and report pass^k for agents that must succeed every run.' },
+    { slug: 'model-evaluation-and-drift', why: 'Compare old and new on the same test set, then watch live traffic.' } ] },
+  { text: 'Text generation is slow even though the GPU has spare capacity', patterns: [
+    { slug: 'speculative-decoding', why: 'A small draft model proposes tokens and the large model checks them in one pass, with the same output distribution.' },
+    { slug: 'flash-attention-and-memory-efficient-attention', why: 'Compute attention in tiles so the large score matrix is never written to slow memory.' } ] },
+  { text: 'My agent forgets earlier sessions, or repeats a failed approach', patterns: [
+    { slug: 'agent-memory-and-planning', why: 'Store observations, retrieve them by recency, importance and relevance, and keep short notes after failures.' },
+    { slug: 'context-windows-and-long-context', why: 'Know what actually fits in the prompt and what degrades when it is full.' } ] },
+  { text: 'Questions about a whole document collection, such as its main themes, get shallow answers', patterns: [
+    { slug: 'graph-rag-and-global-questions', why: 'Summarise communities of related entities at indexing time and answer from those summaries with map and reduce calls.' },
+    { slug: 'retrieval-augmented-generation', why: 'Plain retrieval suits local questions answered by a few passages.' } ] },
+  { text: 'I want a small, cheap model to copy what a large one does on my task', patterns: [
+    { slug: 'distillation-and-synthetic-data', why: 'Train on soft targets or on filtered teacher output, and check for inherited mistakes.' },
+    { slug: 'quantization-and-model-compression', why: 'Shrink the same model instead of training a new one.' } ] },
+  { text: 'A multi-step problem fails because one early step is wrong', patterns: [
+    { slug: 'tree-search-and-process-verification', why: 'Propose several next steps, verify partial solutions and keep the best, if the verifier is reliable.' },
+    { slug: 'chain-of-thought-and-test-time-compute', why: 'The simpler baseline: more reasoning or several samples with a vote.' } ] },
+  { text: 'I want a more capable model without paying for every parameter on every token', patterns: [
+    { slug: 'mixture-of-experts', why: 'A router sends each token to a few experts, so total parameters grow faster than the work per token.' },
+    { slug: 'chain-of-thought-and-test-time-compute', why: 'Spend more compute at answer time, with reasoning steps or several samples and a vote.' } ] },
 ];
 
 export const confusions: Confusion[] = [

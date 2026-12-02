@@ -3,6 +3,39 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-11',
+    title: 'AI depth, round three: memory, search, distillation, GraphRAG and a voice assistant',
+    items: [
+      { text: 'Four new AI concepts: agent memory and planning, tree search and process verification, distillation and synthetic data, and GraphRAG for questions about a whole collection. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/agent-memory-and-planning/' },
+      { text: 'Design a Voice Assistant Backend covers wake words on the device, streaming recognition, routing, speaking the reply while it is being written, interruptions, privacy and fallbacks, with a calculator and a simulation of the 1.2 second latency budget.', href: 'case-studies/voice-assistant-backend/' },
+    ],
+  },
+  {
+    date: '2026-12-10',
+    title: 'Ten paths through the case studies, and a better Review page',
+    items: [
+      { text: 'Every case study is now on a learning path: everyday products, social and media systems, real-time and messaging products, the Google infrastructure papers, storage and databases, data platforms, schedulers and workflows, edge and service infrastructure, money and defence, and observability and ML platforms. Each is ordered from easier to harder.', href: 'paths/' },
+      { text: 'The Review page can now be limited to one topic group (an area, the design patterns or the case studies), run in rounds of 5, 10 or 20 questions, and shows how many days in a row you have finished a round.', href: 'review/' },
+    ],
+  },
+  {
+    date: '2026-12-09',
+    title: 'AI depth, round two: nine concepts and a support-assistant design',
+    items: [
+      { text: 'Six more pages on how models work and improve: mixture of experts, FlashAttention and memory-efficient attention, chain of thought and test-time compute, alignment (RLHF, DPO and reward hacking), multimodal models and CLIP, and diffusion models. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/mixture-of-experts/' },
+      { text: 'Three more on building with models: chunking, re-ranking and hybrid retrieval; LLM-as-judge and benchmark contamination (with pass^k for agents); and speculative decoding.', href: 'concepts/chunking-reranking-and-hybrid-retrieval/' },
+      { text: 'Design an AI Customer Support Assistant covers grounded answers, tools with the customer\'s own permissions, a confidence gate and hand-off to people, input and output checks, evaluation, and cost, with a calculator and a simulation of where to set the gate.', href: 'case-studies/ai-customer-support-assistant/' },
+      { text: 'A new learning path, How models get smarter and cheaper, and the new pages are linked from the pages they extend. All ten new pages were checked by an independent reviewer and carry the accuracy badge.', href: 'paths/' },
+    ],
+  },
+  {
+    date: '2026-12-08',
+    title: 'Fourteen new learning paths, and every page is now on one',
+    items: [
+      { text: 'Fourteen new paths: four for design patterns, plus Moving money safely, Apps on bad networks, How search works, Seeing inside a running system, APIs people can depend on, Messaging that survives failure, Networking protocols and routing, Size it and scale it, Distributed systems building blocks and Web app security basics. Every concept and every design pattern is now on at least one path.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-07',
     title: 'Accuracy review of the newest pages',
     items: [
