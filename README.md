@@ -99,7 +99,7 @@ Case studies are graded by what a reader needs to follow them, not by length: **
 - `/compare-concepts/` (system design concepts) is driven by `src/data/compareConcepts.ts`. Slugs are validated, so a typo fails the build.
 
 ## Adding a case study
-1. Create `src/content/studies/<slug>/meta.json` (validated by `src/content.config.ts`; `codeTitle` and `finalIntro` set the heading and intro for the code and final-flow sections): requirements, first attempt, `nodes` and `edges` for the growing diagram (each has `at`, and optionally `until`, as a step number), `steps`, `failures` and `alternatives`. Concept and pattern slugs are checked at build time.
+1. Create `src/content/studies/<slug>/meta.json` (validated by `src/content.config.ts`; `codeTitle` and `finalIntro` set the heading and intro for the code and final-flow sections): requirements, first attempt, `nodes` and `edges` for the growing diagram (each has `at`, and optionally `until`, as a step number), `steps`, `failures` and `alternatives`. Concept and pattern slugs are checked at build time. Optional `related` is a list of other case study slugs, shown as "Related case studies" (concepts can also list `{ "kind": "study", "slug": ... }` in their own `related`); check:content requires them to exist.
 2. Optional: `visuals/final.json` (a step player flow), `code/javascript.js`, `code/python.py` and `code/csharp.cs` (run by `npm run check:samples`).
 3. Optional: `src/studies/<slug>/Estimator.astro` (back-of-the-envelope numbers) and `BreakIt.astro` (a load simulation). Both are picked up by name.
 4. Concept pages list the studies that use them automatically.
