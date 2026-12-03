@@ -3,6 +3,13 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-13',
+    title: 'Related case studies on every design',
+    items: [
+      { text: 'Every case study now ends with links to the designs closest to it (for example a rate limiter points to the cache, the API gateway and the Stripe limiter), and several concepts link to the studies that put them to work.', href: 'case-studies/url-shortener/' },
+    ],
+  },
+  {
     date: '2026-12-12',
     title: 'AI depth, round four: serving, new architectures, retrieval, evaluation and three designs',
     items: [
