@@ -59,7 +59,9 @@ Wave 7 case studies (done): payment-reconciliation-service, mobile-release-and-r
 **Wave 14: AI depth round two** (built; plan `docs/superpowers/plans/2026-12-02-ai-depth-2.md`): mixture-of-experts, flash-attention-and-memory-efficient-attention, chain-of-thought-and-test-time-compute, alignment-rlhf-dpo-and-reward-hacking, multimodal-models-and-clip, diffusion-models (aifoundations); chunking-reranking-and-hybrid-retrieval, llm-as-judge-and-benchmark-contamination, speculative-decoding (aiml); case study ai-customer-support-assistant; path smarter-and-cheaper-models. Independently fact-checked (factChecked 2026-12-02).
 Done: independent fact-check of the 14 new AI concepts, 2 new case studies and 17 new patterns (all carry factChecked 2026-11-27).
 
-Next candidates: more AI depth (multimodal models, evaluation of agents, safety); paths for the newer areas and a newcomer path through the principles.
+**Paths round** (done): every concept, pattern and case study is on at least one of the 49 paths. Added `principles-for-newcomers` (a short first tour of the design principles) and capstone case studies on the concept-only paths concurrent-code, shaping-a-system, big-o-traps and trustworthy-tests.
+
+Next candidates: more AI depth (agent safety, evaluation of agents); capstone studies for the other concept-only paths (graphs-and-search, attacks-and-defences); a new area (none queued; propose).
 
 Simulation ideas: caching (hit/miss ratio with eviction policies), sharding and consistent hashing (add or remove a node and watch keys move), CAP (partition the network and choose consistency or availability), rate limiting (token bucket vs sliding window), circuit breaker (open/half-open/closed under failing calls), message queues (producers, consumers, a slow consumer).
 
