@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-12',
+    title: 'AI depth, round four: serving, new architectures, retrieval, evaluation and three designs',
+    items: [
+      { text: 'Four new AI concepts: disaggregated prefill and decode, state space models and linear attention, two-tower retrieval and candidate generation, and LLM observability and agent evaluation. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/disaggregated-prefill-and-decode/' },
+      { text: 'Three new case studies: an AI answer engine with citations, a text-to-SQL analytics assistant, and a document intelligence pipeline, each with a calculator and a simulation of the lever that matters most.', href: 'case-studies/ai-answer-engine/' },
+    ],
+  },
+  {
     date: '2026-12-11',
     title: 'AI depth, round three: memory, search, distillation, GraphRAG and a voice assistant',
     items: [
