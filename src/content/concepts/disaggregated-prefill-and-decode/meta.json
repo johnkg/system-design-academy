@@ -1,0 +1,150 @@
+{
+  "name": "Disaggregated Prefill and Decode",
+  "area": "aifoundations",
+  "difficulty": "advanced",
+  "intent": "Understand why a language model request has two phases with different bottlenecks, why running them on the same GPUs makes them interfere, and what splitting them into separate pools buys and costs, including the transfer of the KV cache between GPUs.",
+  "scenario": "A team serves a chat model on a pool of identical GPUs. Users complain about two different things: a long wait before the first word appears, and text that stutters while it streams. The team has a response time target for each, and meeting both on the same machines takes far more GPUs than the raw compute suggests.",
+  "problem": "Serving a request starts with prefill, which reads the whole prompt in one parallel pass and is limited by compute, then moves to decode, which produces one token per step and is limited by how fast weights and the KV cache can be read from memory. When both run on the same GPUs, a long prefill delays the decode steps of every other request, and the two phases cannot be tuned separately, so teams over-provision GPUs to hit both latency targets.",
+  "howItWorks": [
+    {
+      "title": "Two phases, two bottlenecks",
+      "text": "Prefill runs all prompt tokens through the model in parallel and produces the first output token, so its duration sets time to first token (TTFT). It tends to be compute-bound: the DistServe paper says that for a 13B model, prefilling a 512 token sequence makes an A100 near compute-bound. Decode then generates one token per step from the last token and the cached context. The paper says it incurs a similar level of I/O to prefill while processing one new token, so it is limited by memory bandwidth. Its step time sets time per output token (TPOT)."
+    },
+    {
+      "title": "Colocation makes the phases interfere",
+      "text": "Most serving systems batch prefill and decode work together on the same GPUs. DistServe reports that this causes strong prefill-decoding interference, because a prefill step often takes much longer than a decode step, so decode steps queue behind it and TPOT grows. Splitwise makes a similar point: running both phases on the same machine leads to inconsistent end-to-end latencies because of the arbitrary batching of prompt and token phases. Chunking a long prompt into pieces reduces the effect without removing it."
+    },
+    {
+      "title": "Split them into two pools",
+      "text": "Disaggregation assigns prefill to one group of GPUs and decode to another. A request is prefilled on a prefill GPU, its KV cache is sent to a decode GPU, and decoding continues there. With no prefill work in the decode pool, TPOT stays near the bare step time. With no decode work in the prefill pool, TTFT is close to the bare prefill time. Each pool can use its own batch size and parallelism plan, and the pools are sized separately."
+    },
+    {
+      "title": "Goodput under two latency targets",
+      "text": "DistServe optimizes goodput, defined as the maximum request rate that can be served while meeting the service level objectives (SLOs) for a stated share of requests, for example 90 percent, per GPU provisioned. In its first example, a 13B model on one A100 with 512 input and 64 output tokens reaches about 1.6 requests per second when colocated. Served separately, a GPU reaches 5.6 requests per second for prefill and 10 for decode, so 2 prefill GPUs and 1 decode GPU give 10 requests per second, or 3.3 per GPU, 2.1 times higher."
+    },
+    {
+      "title": "The price is moving the KV cache",
+      "text": "The decode GPU needs the KV cache that the prefill GPU computed. DistServe gives the size for one 512 token request on OPT-66B as about 1.13 GB, so 10 requests per second need about 11.3 GB per second, or 90 Gbps, to hide the cost. It places the two phases so that the transfer uses fast links such as NVLink, and for OPT-175B on ShareGPT reports transmission under 0.1 percent of total latency. Splitwise sends the cache layer by layer while the prompt is still being computed, and reports that this adds 16.5 percent to the latency of the second token against 64 percent for a serialized transfer."
+    },
+    {
+      "title": "Sizing the pools and knowing when it pays",
+      "text": "The best split depends on the workload. A long prompt with a short answer needs more prefill GPUs, a short prompt with a long answer needs more decode GPUs, and when the latency targets are loose, a colocated system can do as well with no transfer at all. Splitwise also keeps a mixed pool that can move machines between roles when the load shifts, and reports up to 1.4 times higher throughput at 20 percent lower cost, or 2.35 times more throughput under the same power and cost budgets. Those are results on their own workloads and hardware, not guarantees."
+    }
+  ],
+  "pros": [
+    "Decode steps are no longer stalled behind long prefills, so TPOT is steadier",
+    "TTFT and TPOT targets can be met by sizing each pool separately",
+    "Each phase can use its own batch size, parallelism plan and even hardware type",
+    "Per-GPU goodput under strict latency targets can rise sharply, as in the DistServe results"
+  ],
+  "cons": [
+    "The KV cache must cross the network for every request, which adds time and needs fast links",
+    "Two pools to size, scale and keep balanced, and a mismatch strands one of them",
+    "The model weights are held in both pools, which costs memory",
+    "More moving parts: a failure in either pool or in the transfer path affects requests in flight"
+  ],
+  "whenToUse": [
+    "Both TTFT and TPOT have strict targets and colocated serving needs many extra GPUs to meet them",
+    "Prompts are long enough that prefill steps visibly stall decoding",
+    "The GPUs are connected by fast links, so moving the KV cache costs little compared with prefill"
+  ],
+  "whenNotToUse": [
+    "Do not split when latency targets are loose enough that colocated batching already meets them",
+    "Do not split on a small cluster, where two pools leave too few GPUs in each",
+    "Do not split when the network between GPUs is slow compared with the size of the KV cache"
+  ],
+  "pitfalls": [
+    "Sizing the pools once and leaving them fixed while the mix of prompt and output lengths drifts",
+    "Ignoring the KV cache transfer time when budgeting TTFT, which adds directly to it",
+    "Comparing throughput in tokens per second and missing that the gain is in goodput under the latency targets",
+    "Placing the prefill and decode GPUs far apart in the network so the transfer becomes the bottleneck"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "llm-inference-and-kv-cache"
+    },
+    {
+      "kind": "concept",
+      "slug": "continuous-batching-and-model-serving"
+    },
+    {
+      "kind": "concept",
+      "slug": "flash-attention-and-memory-efficient-attention"
+    },
+    {
+      "kind": "concept",
+      "slug": "speculative-decoding"
+    },
+    {
+      "kind": "concept",
+      "slug": "slos-and-error-budgets"
+    }
+  ],
+  "roles": [
+    {
+      "id": "client",
+      "label": "Client",
+      "description": "Sends a prompt and waits for the first token and then the stream"
+    },
+    {
+      "id": "prefill",
+      "label": "Prefill pool",
+      "description": "Runs the whole prompt in one parallel pass, compute-bound, and sets TTFT"
+    },
+    {
+      "id": "decode",
+      "label": "Decode pool",
+      "description": "Generates one token per step from the KV cache, memory-bandwidth-bound, and sets TPOT"
+    }
+  ],
+  "sources": [
+    {
+      "title": "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+      "publisher": "Zhong et al., OSDI 2024 (arXiv 2401.09670)",
+      "year": 2024,
+      "url": "https://arxiv.org/abs/2401.09670"
+    },
+    {
+      "title": "Splitwise: Efficient Generative LLM Inference Using Phase Splitting",
+      "publisher": "Patel et al., ISCA 2024 (arXiv 2311.18677)",
+      "year": 2024,
+      "url": "https://arxiv.org/abs/2311.18677"
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Which pairing of phase, bottleneck and latency metric is correct for LLM serving?",
+      "options": [
+        "Prefill is limited by memory bandwidth and sets time per output token, because it reads the whole prompt",
+        "Decode is limited by compute and sets time to first token, because it runs after prefill",
+        "Prefill is compute-bound and sets TTFT; decode is memory-bandwidth-bound and sets TPOT",
+        "Both phases are limited by network bandwidth and set the same metric"
+      ],
+      "answer": 2,
+      "explanation": "Prefill handles the whole prompt in parallel, so compute is the limit, and it ends when the first token is ready. Decode makes one token per step and spends its time reading weights and the KV cache, so memory bandwidth limits it and its step time is the time per output token."
+    },
+    {
+      "question": "In the DistServe example, a GPU reaches 5.6 requests per second for prefill only and 10 for decode only. Colocated on one GPU the goodput is about 1.6. What does using 2 prefill GPUs and 1 decode GPU give per GPU?",
+      "options": [
+        "About 3.3 requests per second, since the system serves 10 across 3 GPUs",
+        "About 5.6 requests per second, because the prefill rate sets it",
+        "About 1.6 requests per second, because splitting changes nothing about the per-GPU rate",
+        "About 10 requests per second per GPU, because each GPU does its best phase only"
+      ],
+      "answer": 0,
+      "explanation": "The two prefill GPUs can handle 11.2 requests per second, the single decode GPU handles 10, so the system serves 10 across 3 GPUs, about 3.3 per GPU, roughly 2.1 times the colocated 1.6."
+    },
+    {
+      "question": "A team splits prefill and decode but sees TTFT get slightly worse. What is the most likely cause, and is it a bug?",
+      "options": [
+        "A bug: splitting should never change TTFT",
+        "The decode pool is too large, so it slows prefill",
+        "The KV cache must reach the decode GPU, so transfer time adds to TTFT; it is a known cost kept small with fast links",
+        "The prefill GPUs now run a different, slower model"
+      ],
+      "answer": 2,
+      "explanation": "Disaggregation removes decode interference but adds the KV cache transfer. Splitwise reports a 16.5 percent increase on the second token with its layer by layer transfer, and DistServe relies on fast links so that transmission stays a tiny share of latency."
+    }
+  ]
+}

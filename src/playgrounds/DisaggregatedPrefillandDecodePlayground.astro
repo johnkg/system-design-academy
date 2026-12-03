@@ -1,0 +1,87 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A toy model of one model on a pool of identical GPUs, served colocated or split into prefill and decode pools. Assumptions: prefill runs at 10000 tokens per second per GPU, one decode step takes 25 ms for a batch of 16, the KV cache is 0.8 MB per token and the link is 25 GB per second, with no queueing. Illustrative constants, not measurements.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Prompt length</b> <b>512</b> tokens, <b>Output length</b> <b>64</b> tokens, <b>GPUs</b> <b>8</b> and <b>TPOT target</b> <b>30</b> ms. TTFT is <b>63.7</b> ms colocated and <b>67.6</b> ms split: the split is slightly slower, because it adds the KV cache transfer.</li>
+    <li>On the same defaults, colocated TPOT at its goodput rate is <b>30.0</b> ms and split TPOT is <b>25.0</b> ms. The colocated system must run at only <b>26.0</b> requests per second in total to keep to the target, while the split design serves <b>50.0</b> using 3 prefill and 5 decode GPUs.</li>
+    <li>Raise <b>TPOT target</b> to <b>40</b> ms: colocated now serves <b>52.9</b> requests per second in total and beats the split at <b>50.0</b>. Splitting pays when the targets are strict.</li>
+    <li>Set <b>Prompt length</b> back to the default and then to <b>2048</b> with the TPOT target at 30: TTFT rises to <b>217.3</b> ms colocated and <b>270.3</b> ms split, and the transfer takes <b>65.5</b> ms.</li>
+  </ol>
+  <div class="pg" data-disagg>
+    <div class="pg-row">
+      <label>Prompt length (tokens) <input class="pg-in" type="range" min="128" max="4096" step="128" value="512" data-p /> <b data-pv></b></label>
+      <label>Output length (tokens) <input class="pg-in" type="range" min="16" max="512" step="16" value="64" data-o /> <b data-ov></b></label>
+      <label>GPUs <input class="pg-in" type="range" min="2" max="16" step="2" value="8" data-g /> <b data-gv></b></label>
+      <label>TPOT target (ms) <input class="pg-in" type="range" min="26" max="50" step="2" value="30" data-s /> <b data-sv></b></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>TTFT, colocated</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>TTFT, split</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>TPOT, colocated at its goodput rate</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>TPOT, split</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+      <div class="pg-box" data-b5><h3>Goodput, colocated</h3><span class="pg-mono" data-o5></span><span class="pg-note" data-n5></span></div>
+      <div class="pg-box" data-b6><h3>Goodput, split</h3><span class="pg-mono" data-o6></span><span class="pg-note" data-n6></span></div>
+      <div class="pg-box" data-b7><h3>KV cache transfer</h3><span class="pg-mono" data-o7></span><span class="pg-note" data-n7></span></div>
+      <div class="pg-box" data-b8><h3>Split pool sizes</h3><span class="pg-mono" data-o8></span><span class="pg-note" data-n8></span></div>
+    </div>
+    <span class="pg-note" data-verdict></span>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query } from '../playground';
+
+  type Tone = 'good' | 'bad' | 'mid';
+  type Result = { boxes: [string, string, Tone][]; verdict: string };
+  const KEYS: string[] = ["p", "o", "g", "s"];
+  document.querySelectorAll<HTMLElement>('[data-disagg]').forEach((root) => {
+    const q = query(root);
+    const setBox = (i: number, value: string, note: string, tone: Tone) => {
+      q(`[data-o${i}]`).textContent = value; q(`[data-n${i}]`).textContent = note;
+      q<HTMLElement>(`[data-b${i}]`).style.setProperty('--c', tone === 'good' ? 'var(--good)' : tone === 'bad' ? 'var(--bad)' : 'var(--border)');
+    };
+    const compute = (v: Record<string, number>): Result => {
+      const PRE = 10000, STEP = 25, B = 16, KV = 0.8, LINK = 25;
+      const tp = (v.p / PRE) * 1000;
+      const tr = (v.p * KV) / LINK;
+      const cTtft = tp + STEP / 2;
+      const sTtft = tp + tr;
+      const cap = 1 / (tp / 1000 + (v.o * STEP) / 1000 / B);
+      const lim = (1 - STEP / v.s) / (tp / 1000);
+      const gc = Math.min(cap, lim);
+      const cTpot = STEP / (1 - (gc * tp) / 1000);
+      const cp = 1000 / tp;
+      const cd = (B * 1000) / (v.o * STEP);
+      let best = -1, bp = 1;
+      for (let p = 1; p < v.g; p++) {
+        const x = Math.min(p * cp, (v.g - p) * cd);
+        if (x > best + 1e-9) { best = x; bp = p; }
+      }
+      const gs = best / v.g;
+      const ratio = (gs / gc).toFixed(1);
+      return {
+        boxes: [
+          [`${cTtft.toFixed(1)} ms`, 'prefill plus waiting for the running decode step', 'mid'],
+          [`${sTtft.toFixed(1)} ms`, 'prefill plus the KV cache transfer', sTtft > cTtft ? 'bad' : 'good'],
+          [`${cTpot.toFixed(1)} ms`, v.s + ' ms target, decode steps stall behind prefill', cTpot <= v.s + 0.05 ? 'mid' : 'bad'],
+          [`${STEP.toFixed(1)} ms`, 'bare decode step, no prefill in the pool', 'good'],
+          [`${gc.toFixed(2)} per GPU`, `${(gc * v.g).toFixed(1)} req/s over ${v.g} GPUs`, 'mid'],
+          [`${gs.toFixed(2)} per GPU`, `${best.toFixed(1)} req/s over ${v.g} GPUs`, gs > gc ? 'good' : 'bad'],
+          [`${tr.toFixed(1)} ms`, `${(v.p * KV).toFixed(1)} MB of KV cache at ${LINK} GB per second`, 'mid'],
+          [`${bp} + ${v.g - bp}`, 'prefill GPUs plus decode GPUs', 'mid'],
+        ],
+        verdict: gs > gc ? `With these settings the split design serves ${ratio} times the colocated goodput per GPU, at a TTFT cost of ${(sTtft - cTtft).toFixed(1)} ms.` : 'With these settings colocated serving matches or beats the split: the targets are loose enough that interference does not bind, and the split still pays for the transfer.',
+      };
+    };
+    function draw() {
+      const v: Record<string, number> = {};
+      KEYS.forEach((k) => { v[k] = Number(q<HTMLInputElement>(`[data-${k}]`).value); q(`[data-${k}v]`).textContent = String(v[k]); });
+      const r = compute(v);
+      r.boxes.forEach((b, i) => setBox(i + 1, b[0], b[1], b[2]));
+      q('[data-verdict]').textContent = r.verdict;
+    }
+    root.addEventListener('input', draw);
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
