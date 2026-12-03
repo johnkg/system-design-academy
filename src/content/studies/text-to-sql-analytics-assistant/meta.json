@@ -1,5 +1,6 @@
 {
   "name": "Design a Text-to-SQL Analytics Assistant",
+  "factChecked": "2026-12-03",
   "difficulty": "advanced",
   "intent": "Let business users ask questions in plain English and get a correct, explained, permission-safe answer from the warehouse, by retrieving only the relevant schema, writing SQL on top of approved metric definitions, validating it before it runs, and learning from corrections.",
   "codeTitle": "top-k schema retrieval, a validation gate for generated SQL, and a result sanity check",
@@ -24,7 +25,7 @@
   "firstAttempt": {
     "text": "Put the schema of the warehouse into a prompt, ask a language model to write SQL for the question, run whatever comes back with one service account, and paste the rows into a reply.",
     "limits": [
-      "The schema does not fit: with the numbers in the estimator, 2,000 tables need about 480,000 tokens, and a prompt that did fit would bury the few tables that matter",
+      "The schema does not fit in most context windows: with the numbers in the estimator, 2,000 tables need about 480,000 tokens, and even a model with a window that large would pay for them on every question and bury the few tables that matter",
       "The model invents its own meaning of \"revenue\" for each question, so two users get two different numbers, and both look plausible",
       "One service account that can read everything shows a user rows they should never see, and a prompt that says \"only show their region\" is not a control",
       "Nothing limits a query: a join with no condition can scan hundreds of gigabytes and slow the warehouse for everyone",
@@ -215,7 +216,7 @@
     {
       "title": "Retrieve only the tables, columns and metrics that matter",
       "problem": "The whole schema is far too large for a prompt: 2,000 tables of about 20 columns, each column with a name and a short description at about 12 tokens, is about 480,000 tokens. Even where it would fit, a long prompt costs more, is slower, and makes the model more likely to pick a similar but wrong table.",
-      "fix": "The assistant API signs the user in and passes the question to a retriever. A catalog index holds one entry per table, column and approved metric: its name, description, example values, owner and join keys. The retriever searches this index with embeddings and keyword matching together, takes the top few tables (for example 8), adds the tables that join to them, and removes any table the user may not use. The prompt then holds about 3,400 tokens of schema and metric definitions, not 480,000.",
+      "fix": "The assistant API signs the user in and passes the question to a retriever. A catalog index holds one entry per table, column and approved metric: its name, description, example values, owner and join keys. The retriever searches this index with embeddings and keyword matching together, takes the top few tables (for example 8), adds the tables that join to them, and removes any table the user may not use. The prompt then holds about 3,400 tokens of instructions, metric definitions and the schema of 8 tables (more when join neighbours are added), not 480,000.",
       "tradeoff": "The prompt is small and focused. The cost moves to a new failure: if the right table is not in the top k, the model cannot use it, and it may use a worse one. So the retrieval is measured on its own (how often the needed tables are in the top k), the join neighbours are added, and a question that matches no metric well leads to a clarifying question and not a guess. A data catalog with descriptions and lineage keeps the index fresh; without good descriptions retrieval has nothing to match.",
       "concepts": [
         {
@@ -236,7 +237,7 @@
       "title": "Generate on top of a semantic layer of approved metrics",
       "problem": "\"Revenue\" can mean gross or net of refunds, booked or recognised, with or without tax. If the model writes the formula each time, it will choose differently on different days, and the assistant will disagree with the finance dashboard.",
       "fix": "A semantic layer stores each approved metric once: its formula, its filters, the tables it joins and the join conditions, and the dimensions it can be cut by (region, month, product). The model is asked for a structured request (metric, dimensions, filters, time range), which the system compiles into SQL with the approved definition. For a question outside the layer, the model may write SQL itself, and the answer is labelled as not using an approved metric. Relative dates such as \"last month\" are turned into explicit dates by code, and the dates are shown.",
-      "tradeoff": "Numbers agree with the official dashboards and the model has less room to be wrong. The layer has to be built and kept up to date by the data team, and it only covers the metrics someone defined, so the free-SQL path stays as a labelled fallback. Free SQL is where most of the remaining wrong answers come from, which is why the estimator and the simulation treat it separately.",
+      "tradeoff": "Numbers agree with the official dashboards and the model has less room to be wrong. The layer has to be built and kept up to date by the data team, and it only covers the metrics someone defined, so the free-SQL path stays as a labelled fallback. Free SQL is where most of the remaining wrong answers are expected to come from, which is why the simulation above treats it separately.",
       "concepts": [
         {
           "slug": "structured-output-and-function-calling"
@@ -255,7 +256,7 @@
     {
       "title": "Validate the SQL before it runs",
       "problem": "Whatever the model writes is untrusted input to the warehouse. It can fail to parse, change data, read a table the user may not use, or be correct but cost a huge scan. A prompt that says \"write only safe SQL\" is not enforcement, and text from the question or from a data column can push the model to write something else.",
-      "fix": "A validator that does not use the model checks the SQL in order. It parses it with a real SQL parser for the warehouse dialect, requires one statement and a SELECT (or WITH ... SELECT), checks every table and column against the allow-list and the catalog, and asks the warehouse for EXPLAIN without running the query. The estimated bytes scanned and rows are compared with limits (for example 50 GB scanned), and a LIMIT is added when there is none. A rejection goes back to the model with the reason, for up to two repairs, and then the user gets a plain message.",
+      "fix": "A validator that does not use the model checks the SQL in order. It parses it with a real SQL parser for the warehouse dialect, requires one statement and a SELECT (or WITH ... SELECT), checks every table and column against the allow-list and the catalog, and asks the warehouse for an EXPLAIN or dry run without running the query. The estimated bytes scanned (where the warehouse reports them) and rows are compared with limits (for example 50 GB scanned), and a LIMIT is added when there is none. A rejection goes back to the model with the reason, for up to two repairs, and then the user gets a plain message.",
       "tradeoff": "Unsafe and runaway queries are stopped before they cost anything, and the reasons make repairs effective. A strict limit also rejects correct queries that are simply large, and an EXPLAIN estimate can be off, so the limits are tuned on real questions and a large query can be offered with a warning or sent to an analyst. The validator is a separate check from the read-only role that runs the query, so that a bug in one is caught by the other.",
       "concepts": [
         {
@@ -419,7 +420,7 @@
           "con": "Cannot answer a new question, which is the reason users wanted an assistant"
         }
       ],
-      "pick": "The semantic layer first, with free SQL as a fallback that is labelled as not using an approved metric. Most questions are about a few dozen metrics, and the fallback keeps the long tail answerable."
+      "pick": "The semantic layer first, with free SQL as a fallback that is labelled as not using an approved metric. Questions are expected to concentrate on a few dozen core metrics, which the question log should confirm, and the fallback keeps the long tail answerable."
     },
     {
       "title": "Whose identity runs the query",
@@ -448,7 +449,7 @@
         {
           "name": "The whole schema in every prompt",
           "pro": "No retrieval step that can miss a table",
-          "con": "About 480,000 tokens in the example, so it does not fit, and a long prompt costs more and confuses the model"
+          "con": "About 480,000 tokens in the example, more than most context windows hold, and even where it fits a long prompt costs more and confuses the model"
         },
         {
           "name": "The top k tables and metrics found by retrieval",
