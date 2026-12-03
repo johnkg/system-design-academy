@@ -29,7 +29,7 @@ for (const [key, m] of Object.entries(meta)) {
 
 // 1. Links between pages.
 for (const s of kinds.concepts) for (const r of meta[`concepts/${s}`].related ?? []) {
-  const kind = r.kind === 'pattern' ? 'patterns' : 'concepts';
+  const kind = r.kind === 'pattern' ? 'patterns' : r.kind === 'study' ? 'studies' : 'concepts';
   if (!has(kind, r.slug)) err(`concepts/${s}`, `related ${r.kind} "${r.slug}" does not exist`);
 }
 for (const s of kinds.patterns) for (const r of meta[`patterns/${s}`].related ?? []) {
@@ -37,6 +37,7 @@ for (const s of kinds.patterns) for (const r of meta[`patterns/${s}`].related ??
 }
 for (const s of kinds.studies) {
   const m = meta[`studies/${s}`];
+  for (const r of m.related ?? []) { if (r === s) err(`studies/${s}`, 'relates to itself'); else if (!has('studies', r)) err(`studies/${s}`, `related study "${r}" does not exist`); }
   const refs = [...m.steps.flatMap((x) => x.concepts), ...m.failures.flatMap((x) => x.concepts)];
   for (const r of refs) if (!has(r.kind === 'pattern' ? 'patterns' : 'concepts', r.slug)) err(`studies/${s}`, `references unknown ${r.kind ?? 'concept'} "${r.slug}"`);
   const ids = new Set(m.nodes.map((n) => n.id));

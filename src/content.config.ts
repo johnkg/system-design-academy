@@ -62,7 +62,7 @@ const concepts = defineCollection({
     whenToUse: z.array(z.string()),
     whenNotToUse: z.array(z.string()),
     pitfalls: z.array(z.string()),
-    related: z.array(z.object({ kind: z.enum(['concept', 'pattern']), slug: z.string() })).default([]),
+    related: z.array(z.object({ kind: z.enum(['concept', 'pattern', 'study']), slug: z.string() })).default([]),
     roles: z.array(z.object({ id: z.string(), label: z.string(), description: z.string() })),
     // Primary sources the page's claims rest on (papers, specifications). Shown at the end of the page; check:content requires https links.
     sources: z.array(z.object({ title: z.string(), publisher: z.string(), year: z.number().int(), url: z.string().url() })).optional(),
@@ -96,6 +96,8 @@ const studies = defineCollection({
     edges: z.array(z.object({ from: z.string(), to: z.string(), at: z.number().default(0), until: z.number().optional() })),
     quiz: quizSchema,
     factChecked,
+    // Other case studies worth reading next to this one (slugs). Shown as "Related case studies"; check:content requires them to exist.
+    related: z.array(z.string()).default([]),
     steps: z.array(z.object({
       title: z.string(),
       problem: z.string(),
