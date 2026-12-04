@@ -1,0 +1,81 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A toy replica for 90 seconds: the primary writes records at a base rate with one burst starting at 30 seconds, the replica applies at a fixed rate, and in every 100 ms one user reads back the record just written. Records are assumed to be 200 bytes. Worked from simple arithmetic, not measured on a database.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Base write rate</b> <b>80</b> records per second, <b>Burst write rate</b> <b>150</b>, <b>Apply rate</b> <b>100</b> and <b>Burst length</b> <b>10</b> seconds. The peak lag is <b>5.0</b> s (a backlog of 500 records, <b>100,000</b> bytes), the replica catches up at <b>65.0</b> s, and <b>38.8</b> percent of own-write reads are stale (<b>349</b> of 900).</li>
+    <li>Turn on <b>Read-your-writes mode</b>: the stale share drops to <b>0.0</b> percent, because a read goes to the primary when the replica has not applied the user's write. The primary serves <b>3.9</b> percent of all reads.</li>
+    <li>Untick the mode and set <b>Apply rate</b> to <b>150</b>: the replica keeps up with the burst, so lag, backlog and stale reads are all zero.</li>
+    <li>Set <b>Apply rate</b> back to <b>100</b> and <b>Burst length</b> to <b>30</b>: the peak lag grows to <b>15.0</b> s and <b>300,000</b> bytes, <b>66.6</b> percent of the reads are stale and the replica is still behind when the 90 seconds end.</li>
+  </ol>
+  <div class="pg" data-lag>
+    <div class="pg-row">
+      <label>Base write rate (records per second) <input class="pg-in" type="range" min="20" max="200" step="10" value="80" data-base /> <b data-basev></b></label>
+      <label>Burst write rate (records per second) <input class="pg-in" type="range" min="50" max="300" step="10" value="150" data-burst /> <b data-burstv></b></label>
+      <label>Apply rate (records per second) <input class="pg-in" type="range" min="50" max="200" step="10" value="100" data-apply /> <b data-applyv></b></label>
+      <label>Burst length (seconds) <input class="pg-in" type="range" min="0" max="30" step="5" value="10" data-blen /> <b data-blenv></b></label>
+      <label><input type="checkbox" data-ryw /> Read-your-writes mode (session token)</label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Peak lag (seconds)</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Peak backlog (bytes)</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Stale own-write reads</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Reads served by the primary</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+      <div class="pg-box" data-b5><h3>Replica caught up at</h3><span class="pg-mono" data-o5></span><span class="pg-note" data-n5></span></div>
+    </div>
+    <span class="pg-note" data-verdict></span>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query } from '../playground';
+
+  type Tone = 'good' | 'bad' | 'mid';
+  type Result = { boxes: [string, string, Tone][]; verdict: string };
+  const KEYS: string[] = ["base", "burst", "apply", "blen"];
+  document.querySelectorAll<HTMLElement>('[data-lag]').forEach((root) => {
+    const q = query(root);
+    const setBox = (i: number, value: string, note: string, tone: Tone) => {
+      q(`[data-o${i}]`).textContent = value; q(`[data-n${i}]`).textContent = note;
+      q<HTMLElement>(`[data-b${i}]`).style.setProperty('--c', tone === 'good' ? 'var(--good)' : tone === 'bad' ? 'var(--bad)' : 'var(--border)');
+    };
+    const compute = (v: Record<string, number>): Result => {
+      const STEPS = 900;
+      const wBase = v.base / 10, wBurst = v.burst / 10, a = v.apply / 10;
+      let lsn = 0, applied = 0, peak = 0, behind = 0, caught = 0;
+      for (let s = 0; s < STEPS; s++) {
+        applied = Math.min(lsn, applied + a);
+        const backlog = lsn - applied;
+        if (backlog > 1e-9) { behind++; caught = s + 1; }
+        peak = Math.max(peak, backlog);
+        lsn += s >= 300 && s < 300 + v.blen * 10 ? wBurst : wBase;
+      }
+      const ryw = v.ryw === 1;
+      const stalePct = ryw ? 0 : (100 * behind) / STEPS;
+      const primaryPct = ryw ? (100 * behind) / (STEPS * 10) : 0;
+      const lagS = peak / v.apply;
+      const bytes = Math.round(peak * 200);
+      const still = caught >= STEPS;
+      return {
+        boxes: [
+          [`${lagS.toFixed(1)} s`, `a backlog of ${Math.round(peak)} records at ${v.apply} per second`, lagS === 0 ? 'good' : lagS > 1 ? 'bad' : 'mid'],
+          [`${bytes.toLocaleString('en-US')} bytes`, 'at 200 bytes per record (illustrative)', bytes === 0 ? 'good' : 'mid'],
+          [`${stalePct.toFixed(1)} %`, ryw ? 'none: a read goes to the primary when the replica is behind' : `${behind} of ${STEPS} reads see an old value`, stalePct === 0 ? 'good' : 'bad'],
+          [`${primaryPct.toFixed(1)} %`, ryw ? `${behind} own-write reads fall back to the primary` : 'every read goes to the replica', 'mid'],
+          [caught === 0 ? 'never behind' : still ? 'not within 90 s' : `${(caught / 10).toFixed(1)} s`, caught === 0 ? 'the apply rate covers the burst' : still ? 'the backlog is still draining when the run ends' : 'the backlog has drained to zero', caught === 0 ? 'good' : still ? 'bad' : 'mid'],
+        ],
+        verdict: ryw ? 'The token keeps every own-write read fresh, and the primary pays only for the time the replica is behind. It does not make the replica faster: if apply stays below the write rate for long, lag and primary load keep growing.' : 'Lag is a queue. It grows while writes outpace apply and drains slowly afterwards, so a short burst keeps readers stale for much longer than the burst itself.',
+      };
+    };
+    function draw() {
+      const v: Record<string, number> = {};
+      KEYS.forEach((k) => { v[k] = Number(q<HTMLInputElement>(`[data-${k}]`).value); q(`[data-${k}v]`).textContent = String(v[k]); });
+      v.ryw = q<HTMLInputElement>('[data-ryw]').checked ? 1 : 0;
+      const r = compute(v);
+      r.boxes.forEach((b, i) => setBox(i + 1, b[0], b[1], b[2]));
+      q('[data-verdict]').textContent = r.verdict;
+    }
+    root.addEventListener('input', draw);
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
