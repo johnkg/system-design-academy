@@ -1,0 +1,69 @@
+{
+  "actors": [
+    { "id": "scheduler", "label": "Renewal scheduler", "role": "compute", "x": 14, "y": 50 },
+    { "id": "queue", "label": "Renewal queue", "role": "async", "x": 50, "y": 50 },
+    { "id": "workers", "label": "Renewal workers", "role": "compute", "x": 86, "y": 50 },
+    { "id": "provider", "label": "Payment provider", "role": "compute", "x": 86, "y": 16 },
+    { "id": "ledger", "label": "Invoices and ledger", "role": "data", "x": 86, "y": 84 },
+    { "id": "events", "label": "Billing events", "role": "async", "x": 50, "y": 84 },
+    { "id": "dunning", "label": "Dunning service", "role": "compute", "x": 14, "y": 84 }
+  ],
+  "frames": [
+    {
+      "narration": "The scheduler finds subscription sub_1, whose period ended, and creates a renewal job with the key sub_1:2027-01. A unique constraint on that key means running the scheduler twice would still create one job.",
+      "messages": [{ "from": "scheduler", "to": "queue", "label": "job sub_1:2027-01" }],
+      "states": { "queue": "1 job waiting" }
+    },
+    {
+      "narration": "A worker takes the job and builds the invoice: plan 6000, usage 1200, tax 576 on a subtotal of 7200, total 7776 cents. The invoice is saved in the open state before anything is charged.",
+      "messages": [
+        { "from": "queue", "to": "workers", "label": "job sub_1:2027-01" },
+        { "from": "workers", "to": "ledger", "label": "save invoice: open, 7776" }
+      ],
+      "states": { "ledger": "invoice open" }
+    },
+    {
+      "narration": "The worker charges 7776 and passes the invoice key sub_1:2027-01 to the provider. The provider charges the card, then the worker process crashes before it saves the result.",
+      "messages": [{ "from": "workers", "to": "provider", "label": "charge 7776, key sub_1:2027-01" }],
+      "states": { "provider": "charged once", "workers": "crashed" },
+      "highlight": ["workers"]
+    },
+    {
+      "narration": "The job was never acknowledged, so the queue delivers it again to another worker. The worker finds the invoice still open and sends the same charge with the same key. The provider recognises the key and returns the charge it already made.",
+      "messages": [
+        { "from": "queue", "to": "workers", "label": "redelivered" },
+        { "from": "workers", "to": "provider", "label": "same key again" },
+        { "from": "provider", "to": "workers", "label": "ch_1 (existing)" }
+      ],
+      "states": { "provider": "still one charge", "workers": "retry ok" }
+    },
+    {
+      "narration": "In one database transaction the worker marks the invoice paid and writes three balanced entries: a receivable debit of 7776, a revenue credit of 7200 and a tax payable credit of 576. It also writes an event to the outbox.",
+      "messages": [{ "from": "workers", "to": "ledger", "label": "paid + 3 entries + event" }],
+      "states": { "ledger": "debits 7776, credits 7776" }
+    },
+    {
+      "narration": "The outbox relay publishes the event. Email sends the receipt, and access control keeps the plan active. The job is acknowledged, and a later replay of it would find a paid invoice and do nothing.",
+      "messages": [
+        { "from": "ledger", "to": "events", "label": "invoice paid" },
+        { "from": "workers", "to": "queue", "label": "ack" }
+      ],
+      "states": { "events": "receipt sent", "queue": "empty" }
+    },
+    {
+      "narration": "Next, another subscriber's card is declined. The invoice becomes past due and the dunning service plans retries over several days, each as a new attempt with its own key, and emails the customer after every step.",
+      "messages": [
+        { "from": "workers", "to": "dunning", "label": "declined, past due" },
+        { "from": "dunning", "to": "scheduler", "label": "retry in 1 day" }
+      ],
+      "states": { "dunning": "retry 1 of 3 planned" },
+      "highlight": ["dunning"]
+    },
+    {
+      "narration": "Overnight the provider's settlement report is matched against the ledger by charge id and amount. The sub_1 charge appears once, with one paid invoice, even though its worker crashed. Anything that does not match raises an alert.",
+      "messages": [{ "from": "provider", "to": "ledger", "label": "settlement report" }],
+      "states": { "ledger": "reconciled" },
+      "highlight": ["ledger"]
+    }
+  ]
+}

@@ -1,0 +1,518 @@
+{
+  "name": "Design a Distributed Counter Service",
+  "difficulty": "intermediate",
+  "intent": "Count views, likes and request rates at a million increments per second without letting one viral key melt one machine, by buffering and batching writes, splitting hot keys into sub-counters, flushing to a durable store, and counting unique viewers in kilobytes with HyperLogLog.",
+  "codeTitle": "sub-counters for a hot key, a write buffer, and unique viewers with HyperLogLog",
+  "finalIntro": "One view of a viral post, from the page load to a count that a reader sees a second later.",
+  "related": [
+    "leaderboard",
+    "ad-click-aggregation",
+    "rate-limiter-service"
+  ],
+  "prompt": "Design the counter service behind a video and social site. Users view and like posts, and the site also counts requests per client. At peak the service takes about 1 million increments per second across about 200 million counters, and a single viral post can receive 20 percent of all of them. A count shown on a page may be a few seconds old. View counts may be slightly off, but likes must not be lost or counted twice, and the unique viewers of a post must be counted without storing every viewer.",
+  "functional": [
+    "Add 1 (or more) to the counter of a key: a view, a like or a request",
+    "Read the current count of one key, and of a whole page of keys at once",
+    "Count the unique viewers of a post, not only the total number of views",
+    "Count likes exactly: one per user per post, and an unlike removes it",
+    "Answer \"how many in the last hour\" for trending lists and rate counters",
+    "Keep a durable copy so that counts survive restarts and machine failures"
+  ],
+  "nonFunctional": [
+    "Absorb about 1 million increments per second at peak, with one key taking up to 20 percent of them",
+    "A single hot key must never overload one machine or slow down the other keys",
+    "A read takes a few milliseconds, and a count may be a few seconds old but does not visibly go backwards",
+    "Likes are exact and survive a crash. Views may lose a small, bounded amount in a crash",
+    "Unique viewers are correct within a percent or two, using kilobytes per post, not a list of every viewer",
+    "A retried or duplicated request never counts twice"
+  ],
+  "firstAttempt": {
+    "text": "One database table with a row per post and a count column. Every view runs UPDATE posts SET views = views + 1 WHERE id = 7. It is exact, it is short, and it is the right start for a small site.",
+    "limits": [
+      "Every increment of one row takes that row's lock, so increments to the same post queue up one behind another, and a viral post at 200,000 per second cannot be served by one row",
+      "One database must absorb every increment of every post, which is 1 million writes per second at peak",
+      "A viewer who reloads the page is counted again, and counting unique viewers would mean storing every viewer id",
+      "A retried request adds 1 a second time, because nothing says the first one already counted",
+      "Reads of a hot count wait behind the writes on the same row"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "clients",
+      "label": "Pages and apps",
+      "kind": "client",
+      "x": 10,
+      "y": 50,
+      "at": 0
+    },
+    {
+      "id": "single",
+      "label": "One table, one row per post",
+      "kind": "data",
+      "x": 62,
+      "y": 50,
+      "at": 0,
+      "until": 2
+    },
+    {
+      "id": "api",
+      "label": "Counter API",
+      "kind": "edge",
+      "x": 33,
+      "y": 50,
+      "at": 1
+    },
+    {
+      "id": "buffer",
+      "label": "Write buffers",
+      "kind": "compute",
+      "x": 62,
+      "y": 16,
+      "at": 1
+    },
+    {
+      "id": "detector",
+      "label": "Hot key detector",
+      "kind": "compute",
+      "x": 33,
+      "y": 16,
+      "at": 2
+    },
+    {
+      "id": "counters",
+      "label": "Counter shards",
+      "kind": "data",
+      "x": 88,
+      "y": 50,
+      "at": 2
+    },
+    {
+      "id": "cache",
+      "label": "Total cache",
+      "kind": "data",
+      "x": 62,
+      "y": 50,
+      "at": 3
+    },
+    {
+      "id": "log",
+      "label": "Increment log",
+      "kind": "async",
+      "x": 62,
+      "y": 84,
+      "at": 4
+    },
+    {
+      "id": "store",
+      "label": "Durable database",
+      "kind": "data",
+      "x": 88,
+      "y": 84,
+      "at": 4
+    },
+    {
+      "id": "hll",
+      "label": "Unique viewer sketches",
+      "kind": "data",
+      "x": 88,
+      "y": 16,
+      "at": 5
+    },
+    {
+      "id": "likes",
+      "label": "Likes store (exact)",
+      "kind": "data",
+      "x": 10,
+      "y": 84,
+      "at": 6
+    },
+    {
+      "id": "recount",
+      "label": "Recount job",
+      "kind": "compute",
+      "x": 33,
+      "y": 84,
+      "at": 6
+    }
+  ],
+  "edges": [
+    {
+      "from": "clients",
+      "to": "single",
+      "at": 0,
+      "until": 1
+    },
+    {
+      "from": "clients",
+      "to": "api",
+      "at": 1
+    },
+    {
+      "from": "api",
+      "to": "buffer",
+      "at": 1
+    },
+    {
+      "from": "buffer",
+      "to": "single",
+      "at": 1,
+      "until": 2
+    },
+    {
+      "from": "detector",
+      "to": "buffer",
+      "at": 2
+    },
+    {
+      "from": "buffer",
+      "to": "counters",
+      "at": 2,
+      "until": 4
+    },
+    {
+      "from": "api",
+      "to": "cache",
+      "at": 3
+    },
+    {
+      "from": "cache",
+      "to": "counters",
+      "at": 3
+    },
+    {
+      "from": "buffer",
+      "to": "log",
+      "at": 4
+    },
+    {
+      "from": "log",
+      "to": "counters",
+      "at": 4
+    },
+    {
+      "from": "log",
+      "to": "store",
+      "at": 4
+    },
+    {
+      "from": "api",
+      "to": "hll",
+      "at": 5
+    },
+    {
+      "from": "api",
+      "to": "likes",
+      "at": 6
+    },
+    {
+      "from": "recount",
+      "to": "store",
+      "at": 6
+    },
+    {
+      "from": "recount",
+      "to": "counters",
+      "at": 6
+    }
+  ],
+  "steps": [
+    {
+      "title": "Buffer and merge increments in each app server",
+      "problem": "Sending every view to the store as its own write turns 200,000 views per second of one post into 200,000 writes per second on one key.",
+      "fix": "Each app server keeps a small in-memory map from key to pending count. An increment adds to the map and returns at once. Every flush interval, for example once a second, the server sends one write per key that changed, carrying the whole pending count, such as post-7 plus 1,000. The server also remembers a sequence number for each flush so that the store can recognise a repeat.",
+      "tradeoff": "For a hot key the number of writes no longer depends on how many views it gets: 200 servers flushing once a second send at most 200 writes per second for it, whether it has 20,000 views per second or 2 million. Cold keys gain little, since each is touched about once per interval. The price is delay up to the flush interval, and increments still in memory are lost if the server crashes.",
+      "concepts": [
+        {
+          "slug": "amortized-analysis"
+        },
+        {
+          "slug": "queueing-theory-and-littles-law"
+        },
+        {
+          "slug": "space-time-tradeoffs"
+        }
+      ]
+    },
+    {
+      "title": "Shard the counters, and split hot keys into sub-counters",
+      "problem": "One store node handles only so many writes per second, and a hot key always lands on one node, however many nodes there are.",
+      "fix": "Spread keys over many counter shards by hashing the key. For keys that are known to be hot, keep N sub-counters (post-7#0 to post-7#7) that hash to different shards. Each flush adds to one sub-counter chosen at random, so the load spreads evenly, and the total is the sum of the sub-counters. A detector finds hot keys from a short-term count of the busiest keys and tells the buffers to split them, and the split is undone when the key cools down.",
+      "tradeoff": "A hot key now uses the capacity of N shards. A read of a split key has to ask N shards instead of one, so only keys that need it are split, and the number of sub-counters is chosen from the write rate and a shard's capacity.",
+      "concepts": [
+        {
+          "slug": "database-sharding"
+        },
+        {
+          "slug": "consistent-hashing"
+        },
+        {
+          "slug": "race-conditions-and-atomicity"
+        }
+      ]
+    },
+    {
+      "title": "Read a sum across shards, and cache the total",
+      "problem": "A page shows the counts of 50 posts at once, and a split key needs several shard reads for each of them. Doing that for every page view would cost more than the writes.",
+      "fix": "The read path caches the total of each key for a short time, for example 2 seconds, and refreshes a hot key in the background so that many readers share one refresh. On a miss it asks all sub-counters of the key in parallel and adds them up. Counts only grow, so a slightly old total is a valid answer, and a read that cannot reach one shard can return the sum of the others or the last cached total.",
+      "tradeoff": "Read load is bounded by the number of keys and the cache time, not by the number of readers. The count a reader sees is behind by the flush interval plus the cache time, a few seconds in all, which the requirements allow. Readers on different cache nodes may see slightly different numbers for a moment.",
+      "concepts": [
+        {
+          "slug": "caching"
+        },
+        {
+          "slug": "consistency-models"
+        },
+        {
+          "slug": "graceful-degradation"
+        }
+      ]
+    },
+    {
+      "title": "Flush through a log to the durable store",
+      "problem": "Counter shards in memory are fast but lose data when they fail, and a flush that times out leaves the sender not knowing whether it was applied.",
+      "fix": "Each flush is appended to a replicated log as a batch with the server id, a sequence number, the key and the amount. A consumer applies each batch to the counter shard and, in larger groups, to the durable database. It records the last sequence number applied for each server and ignores one it has already seen. After a crash a shard is rebuilt from the last snapshot plus the log after it.",
+      "tradeoff": "Retries are safe and counts survive the loss of a shard. There is one more hop, so the delay grows by the time the consumer takes, and the log needs enough retention to cover a rebuild. At-least-once delivery works because applying a batch is idempotent.",
+      "concepts": [
+        {
+          "slug": "write-ahead-log"
+        },
+        {
+          "slug": "idempotency"
+        },
+        {
+          "slug": "delivery-guarantees"
+        },
+        {
+          "slug": "message-queues"
+        }
+      ]
+    },
+    {
+      "title": "Count unique viewers with a HyperLogLog per post",
+      "problem": "Total views is not the same as how many different people watched, and storing every viewer id of a viral post takes memory in proportion to the audience.",
+      "fix": "Keep one HyperLogLog sketch per post. A view hashes the viewer id and updates one register, and viewing again changes nothing, so reloads are not counted twice. A sketch is a few kilobytes: Redis, for example, documents at most 12 KB with a standard error of 0.81 percent. Each region or time bucket can keep its own sketch, and sketches merge by taking the larger value of each register, so a query over several regions or hours counts a viewer who appears in two of them once.",
+      "tradeoff": "Unique counts cost kilobytes instead of megabytes and merge cleanly. The answer is an estimate within a small known error, a sketch cannot list or remove viewers, and adding the separate estimates of two regions would double count the viewers in both.",
+      "concepts": [
+        {
+          "slug": "probabilistic-data-structures"
+        },
+        {
+          "slug": "cardinality-and-sampling"
+        },
+        {
+          "slug": "hashing-signatures-and-hmac"
+        }
+      ]
+    },
+    {
+      "title": "Keep likes exact, accept approximation for views, and recount",
+      "problem": "Approximate and buffered counting suits views but not likes, where a user can see whether their own like counted, and a bug or a lost batch can leave counters drifting from the truth.",
+      "fix": "Likes are written through to a store with one row per user and post (a unique key), so a repeat like is a no-op and the count is the number of rows or a counter updated in the same transaction. Views use the buffered path. A recount job periodically compares the counters with totals recomputed from the log and the durable store, and repairs any difference. A counter is never decreased by a view event.",
+      "tradeoff": "Exact where users and money care, cheap where a few views either way change nothing. Likes need a real write per action, which is affordable because likes are far fewer than views, and the recount job adds a batch process that someone must watch.",
+      "concepts": [
+        {
+          "slug": "reconciliation-and-settlement"
+        },
+        {
+          "slug": "idempotency"
+        },
+        {
+          "slug": "metrics"
+        }
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "scenario": "A post goes viral and its counter shard saturates",
+      "impact": "Writes to the hot shard are slow or rejected, and every other key on that shard slows down with it.",
+      "answer": "Buffering already caps the hot key at one write per server per interval. If one shard is still over its limit, the detector splits the key into more sub-counters on other shards. Because pending counts merge, a slow shard makes the buffers hold slightly more, not drop anything. The split is removed when the rate falls.",
+      "concepts": [
+        {
+          "slug": "load-shedding"
+        },
+        {
+          "slug": "database-sharding"
+        },
+        {
+          "slug": "alerting"
+        }
+      ]
+    },
+    {
+      "scenario": "An app server crashes with increments still in its buffer",
+      "impact": "The increments of the last flush interval, up to about a second of that server's views, are lost.",
+      "answer": "For views the loss is bounded by the flush interval and is accepted, and a shorter interval lowers it. Likes do not use the buffer: they are written through before the request succeeds. A larger loss, for example in billing, is a reason to log every event before counting it.",
+      "concepts": [
+        {
+          "slug": "write-ahead-log"
+        },
+        {
+          "slug": "graceful-degradation"
+        },
+        {
+          "slug": "metrics"
+        }
+      ]
+    },
+    {
+      "scenario": "A flush times out and is sent again",
+      "impact": "If the first attempt did arrive, the same batch is added twice and the count is too high for good.",
+      "answer": "Each batch carries the server id and a sequence number. The consumer keeps the last sequence number applied per server and ignores a batch it has already applied, so a retry with backoff is safe.",
+      "concepts": [
+        {
+          "slug": "idempotency"
+        },
+        {
+          "slug": "retries-and-backoff"
+        },
+        {
+          "slug": "delivery-guarantees"
+        }
+      ]
+    },
+    {
+      "scenario": "One counter shard is down when a page asks for a split key",
+      "impact": "The sum is missing one sub-counter, so the total looks too small or the read fails.",
+      "answer": "The read uses a replica of the shard when there is one. Otherwise it returns the last cached total, which is slightly old but never too small, and marks the result as stale. Counters rebuild from the log when the shard returns, and the health check takes the shard out of the sub-counter choice meanwhile.",
+      "concepts": [
+        {
+          "slug": "health-checks"
+        },
+        {
+          "slug": "graceful-degradation"
+        },
+        {
+          "slug": "caching"
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "title": "How to take writes for a hot key",
+      "options": [
+        {
+          "name": "One counter with an atomic increment",
+          "pro": "Exact and simple, with nothing to merge on read",
+          "con": "All writes meet at one place, so one key limits the whole system"
+        },
+        {
+          "name": "Sub-counters spread over shards",
+          "pro": "Write capacity grows with the number of sub-counters",
+          "con": "Reads must sum several shards, and the number of splits must be tuned"
+        },
+        {
+          "name": "Buffer and batch in the app servers",
+          "pro": "Cuts writes by a large factor for hot keys and costs almost nothing to run",
+          "con": "Adds delay and loses the buffer in a crash"
+        }
+      ],
+      "pick": "Buffer first, because it is cheapest, and add sub-counters only for the few keys that still exceed a shard after buffering."
+    },
+    {
+      "title": "Exact or approximate",
+      "options": [
+        {
+          "name": "Exact counts and exact unique sets",
+          "pro": "No error to explain",
+          "con": "Memory per post grows with its audience, and every write must be durable at once"
+        },
+        {
+          "name": "Approximate unique counts, buffered view counts",
+          "pro": "Kilobytes per post and a high write rate",
+          "con": "A small error and a small loss in a crash"
+        },
+        {
+          "name": "Sampled counting (count 1 in 100 and multiply)",
+          "pro": "The cheapest of all",
+          "con": "Large error for small counts and for short windows"
+        }
+      ],
+      "pick": "Exact for likes and anything that is billed, approximate for views and unique viewers. Say which one each number is."
+    },
+    {
+      "title": "Where counts are kept",
+      "options": [
+        {
+          "name": "A relational table",
+          "pro": "Familiar, transactional and easy to query",
+          "con": "Row contention and write limits at this rate"
+        },
+        {
+          "name": "An in-memory key-value store with snapshots",
+          "pro": "Very fast increments and reads",
+          "con": "Needs a log or a database for durability"
+        },
+        {
+          "name": "An event log with stream aggregation, as in the ad click case study",
+          "pro": "Replayable and exact over event time, with late data handled",
+          "con": "More moving parts and a larger delay"
+        }
+      ],
+      "pick": "In-memory counters for the live number, a log for replay and idempotence, and a database for the durable total."
+    }
+  ],
+  "roles": [
+    {
+      "id": "client",
+      "label": "Callers",
+      "description": "The pages and apps that send increments and read counts."
+    },
+    {
+      "id": "edge",
+      "label": "Entry point",
+      "description": "The counter API."
+    },
+    {
+      "id": "compute",
+      "label": "Services",
+      "description": "The write buffers, the hot key detector and the recount job."
+    },
+    {
+      "id": "async",
+      "label": "Messaging",
+      "description": "The increment log."
+    },
+    {
+      "id": "data",
+      "label": "State",
+      "description": "Counter shards, the total cache, the durable database, the sketches and the likes store."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "One post receives 200,000 views per second. A counter shard handles about 35,000 increments per second, and the post's counter lives on one shard. Which change keeps the total readable and fixes the overload?",
+      "options": [
+        "Split it into 8 sub-counters on different shards, add each write to one at random, and sum them to read the total.",
+        "Add a read replica of the shard, since replicas share the write load with the primary as well as the reads.",
+        "Hash the post id with a different function, so the whole counter moves to a shard that has more spare capacity.",
+        "Drop every second view on the hot shard, which halves the load but leaves the shard overloaded and the total only half of the true count."
+      ],
+      "answer": 0,
+      "explanation": "Eight sub-counters take 25,000 writes per second each, about 71 percent of a shard, and the sum is the exact total. A replica only copies the writes of the primary and does not take them. Moving the counter to another shard moves the same 200,000 writes there. Dropping views loses data and makes the shard answer wrongly."
+    },
+    {
+      "question": "Region A counted 4,000 unique viewers of a post with a HyperLogLog, and region B counted 3,000. 2,000 people watched in both regions. How should the service get the unique viewers across both?",
+      "options": [
+        "Add the two estimates, which gives 7,000 and is close enough because HyperLogLog errors cancel out.",
+        "Take the larger of the two estimates, since the smaller region is a subset of the bigger one.",
+        "Merge the sketches by taking the larger value in each register, which counts the 2,000 shared viewers once and gives about 5,000.",
+        "Add the estimates and subtract 2,000, which needs the shared viewer ids to be listed and stored somewhere."
+      ],
+      "answer": 2,
+      "explanation": "Merging registers with a maximum is the union of the two sets, so a viewer in both regions is counted once: 4,000 + 3,000 - 2,000 = 5,000, within the sketch's small error. Adding double counts the 2,000, taking the larger one ignores viewers who only watched in the other region, and subtracting the overlap needs the ids a sketch was chosen to avoid storing."
+    },
+    {
+      "question": "App servers buffer view increments and flush them once a second. One server crashes. What is the effect, and what is the right response?",
+      "options": [
+        "Nothing is lost, because the store replays the buffer of the crashed server from its own log after the restart.",
+        "About a second of its views are lost, which is fine for views, and likes skip the buffer.",
+        "Every counter that the server touched is reset to zero until the next recount job has run and repaired it.",
+        "Other servers send the lost increments again, so the affected counters end up too high for good."
+      ],
+      "answer": 1,
+      "explanation": "The buffer lives in the memory of the server, so its unflushed increments, at most one flush interval, are gone. A shorter interval lowers the loss, and data that must be exact, such as likes, skips the buffer. The store has no copy of the buffer to replay, counters hold the totals that were already flushed, and no other server knows what the crashed one had."
+    }
+  ]
+}

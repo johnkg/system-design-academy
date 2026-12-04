@@ -1,0 +1,205 @@
+{
+  "name": "Design a Subscription Billing System",
+  "difficulty": "advanced",
+  "intent": "Charge every subscriber the right amount at the right time, every period, even when jobs crash and re-run, cards decline, plans change mid-month and usage arrives late, and never charge anyone twice.",
+  "codeTitle": "renewing subscriptions with proration, tax lines and a crash-safe replay",
+  "finalIntro": "One renewal from the scheduler to the ledger, including a worker that crashes after the charge and a card that is declined later.",
+  "related": ["payment-system", "usage-metering-and-billing", "double-entry-ledger"],
+  "prompt": "Design the billing backend of a software-as-a-service company with about 500,000 paying subscribers on monthly and annual plans. Every day the system must renew everyone whose period ends, build an invoice with the plan price, any proration for mid-period changes, usage add-ons and tax, and charge the saved card. Customers upgrade and downgrade at any time. A renewal job that crashes and runs again must never charge a customer twice.",
+  "functional": [
+    "Sell plans with a price per billing period, and let a customer subscribe, upgrade, downgrade or cancel at any time",
+    "Renew every subscription when its period ends: build an invoice and charge the saved payment method",
+    "Prorate a plan change in the middle of a period, with a credit for unused time and a charge for the new plan",
+    "Add usage-based add-ons and tax as separate, readable lines on the invoice",
+    "Retry failed charges on a schedule (dunning) and keep customers informed until the invoice is paid or the subscription is ended",
+    "Post every invoice and payment to the accounting ledger and tell email, access control and finance what happened"
+  ],
+  "nonFunctional": [
+    "Never charge a customer twice for one invoice, even when a renewal job crashes and runs again",
+    "Finish a normal renewal day inside a batch window of about an hour on the busiest day, without overwhelming the payment provider",
+    "Every invoice must be explainable line by line, and a finalized invoice is never edited, only corrected with a credit note",
+    "Money is whole numbers of the smallest currency unit, with one stated rounding rule",
+    "A slow payment provider or a failed worker must delay a renewal, never lose it",
+    "Be ready for the busiest day (many subscriptions are billed on the first of the month) without buying capacity for it all month"
+  ],
+  "firstAttempt": {
+    "text": "One server with a cron job. Every night it loops over all subscriptions, finds the ones whose period ended, computes the price in code, charges the card, and sets a paid flag. If the card fails, it tries again the next night. For a few hundred customers it works.",
+    "limits": [
+      "If the job crashes halfway and the scheduler starts it again, the customers already charged are charged a second time",
+      "One long loop on one server cannot finish 40,000 or more renewals inside the batch window on a busy day",
+      "Prices computed on the fly cannot explain an old invoice after the price list changes, and a mid-month upgrade has nowhere to be recorded",
+      "A paid flag says nothing about the tax collected, credits given or usage charged",
+      "Retrying every night forever annoys customers and banks, and never tells the customer what is wrong"
+    ]
+  },
+  "nodes": [
+    { "id": "client", "label": "Checkout and account page", "kind": "client", "x": 10, "y": 50 },
+    { "id": "single", "label": "Cron job + database", "kind": "compute", "x": 50, "y": 50, "at": 0, "until": 1 },
+    { "id": "api", "label": "Subscription API", "kind": "edge", "x": 30, "y": 50, "at": 1 },
+    { "id": "subs", "label": "Subscriptions and plans DB", "kind": "data", "x": 50, "y": 50, "at": 1 },
+    { "id": "dunning", "label": "Dunning service", "kind": "compute", "x": 10, "y": 16, "at": 5 },
+    { "id": "scheduler", "label": "Renewal scheduler", "kind": "compute", "x": 30, "y": 16, "at": 2 },
+    { "id": "queue", "label": "Renewal queue", "kind": "async", "x": 50, "y": 16, "at": 2 },
+    { "id": "workers", "label": "Renewal workers", "kind": "compute", "x": 70, "y": 16, "at": 2 },
+    { "id": "invoice", "label": "Invoice builder", "kind": "compute", "x": 70, "y": 50, "at": 3 },
+    { "id": "usage", "label": "Usage totals", "kind": "data", "x": 50, "y": 84, "at": 3 },
+    { "id": "tax", "label": "Tax service", "kind": "compute", "x": 70, "y": 84, "at": 3 },
+    { "id": "provider", "label": "Payment provider", "kind": "compute", "x": 90, "y": 16, "at": 4 },
+    { "id": "ledger", "label": "Ledger DB", "kind": "data", "x": 90, "y": 50, "at": 6 },
+    { "id": "events", "label": "Billing events", "kind": "async", "x": 90, "y": 84, "at": 6 }
+  ],
+  "edges": [
+    { "from": "client", "to": "single", "at": 0, "until": 1 },
+    { "from": "client", "to": "api", "at": 1 },
+    { "from": "api", "to": "subs", "at": 1 },
+    { "from": "subs", "to": "scheduler", "at": 2 },
+    { "from": "scheduler", "to": "queue", "at": 2 },
+    { "from": "queue", "to": "workers", "at": 2 },
+    { "from": "workers", "to": "invoice", "at": 3 },
+    { "from": "usage", "to": "invoice", "at": 3 },
+    { "from": "tax", "to": "invoice", "at": 3 },
+    { "from": "workers", "to": "provider", "at": 4 },
+    { "from": "dunning", "to": "scheduler", "at": 5 },
+    { "from": "invoice", "to": "ledger", "at": 6 },
+    { "from": "ledger", "to": "events", "at": 6 }
+  ],
+  "steps": [
+    {
+      "title": "Store subscriptions, plan versions and renewal dates as data",
+      "problem": "Prices computed in code on the fly cannot explain an old invoice after the price list changes, and a plan change in the middle of a period has nowhere to be recorded.",
+      "fix": "A subscription API writes each subscription to a database with the plan version it is on, the current period start and end, the payment method token, and a next_renewal_at timestamp with an index on it. Plans are versioned rows with a price in whole cents, so changing a price creates a new version and old invoices still point to the old one. A plan change writes the new plan version and a proration record for the days left in the period instead of editing history.",
+      "tradeoff": "Every number on an invoice can be traced to rows that were true at the time, and the renewal scan becomes an indexed query. The model has more tables than a paid flag, and a team has to decide early what happens to existing customers when a price changes.",
+      "concepts": [{ "slug": "money-representation-and-rounding" }, { "slug": "schema-evolution-and-compatibility" }, { "slug": "database-indexing" }]
+    },
+    {
+      "title": "Turn due renewals into idempotent jobs on a queue",
+      "problem": "One loop on one server is too slow on a busy day, and if it crashes and restarts it has no way to know which customers it already handled.",
+      "fix": "A scheduler queries for subscriptions whose next_renewal_at has passed and creates one renewal job per subscription and period, with a unique key such as sub_1:2027-01 enforced by a unique constraint, so running the scheduler twice creates each job once. The jobs go on a queue, and a pool of workers pulls them. A job that is not acknowledged is delivered again, so a crashed worker's job goes to another worker.",
+      "tradeoff": "Capacity scales by adding workers, and a crash costs one job instead of the whole batch. Delivery is at least once, so every step inside a job must be safe to repeat, and the number of workers has to be sized for the busiest day.",
+      "concepts": [{ "slug": "message-queues" }, { "slug": "delivery-guarantees" }, { "slug": "thread-pools-and-sizing" }]
+    },
+    {
+      "title": "Build the invoice from proration, usage and tax lines",
+      "problem": "A renewal is more than the plan price: a mid-period change leaves credits and extra charges, usage add-ons depend on late-arriving counts, and tax depends on where the customer is.",
+      "fix": "A worker builds the invoice as a list of lines. The plan line is the price of the new period. Proration lines are computed from days left: a credit for the unused part of the old plan and a charge for the same days on the new plan, using integer cents and one stated rounding rule. A usage line takes the closed period's totals from the metering system. A tax line is computed per line by a tax service from the customer's location. The invoice is saved in the open state before anything is charged, and once finalized it is never edited: a mistake is fixed by a credit note.",
+      "tradeoff": "The customer can see exactly why the amount is what it is, and support can answer in one lookup. The invoice depends on the usage totals being final when it is built, so the period must be closed first, and tax rules are better bought from a specialist service than written by hand.",
+      "concepts": [{ "slug": "money-representation-and-rounding" }, { "slug": "double-entry-bookkeeping" }, { "slug": "back-of-the-envelope-estimation" }]
+    },
+    {
+      "title": "Charge the invoice with an idempotency key that survives retries",
+      "problem": "A worker can crash after the provider took the money and before it saved the result, and the queue then hands the same job to another worker, which charges again.",
+      "fix": "The charge uses a key derived from the invoice, such as sub_1:2027-01, saved with the invoice before the call and sent to the provider on every attempt. Providers that support idempotency keys, as Stripe documents for its API, return the original result for a repeated key instead of creating a second charge. The worker then updates the invoice to paid and the job is acknowledged. A job that finds its invoice already paid does nothing.",
+      "tradeoff": "A replay after any crash, in any place, is harmless, which is what lets the queue promise only at-least-once delivery. The key must be the same on every attempt for one invoice and different for a different invoice, and it must outlive the longest replay window the system can see.",
+      "concepts": [{ "slug": "idempotency" }, { "slug": "retries-and-backoff" }, { "slug": "timeouts-and-deadlines" }]
+    },
+    {
+      "title": "Retry declined cards on a dunning schedule",
+      "problem": "Cards fail for ordinary reasons such as an expired card or low funds. Retrying nightly forever annoys the customer and the bank, and giving up at once loses revenue that would have been paid.",
+      "fix": "A failed charge moves the invoice to past due and a dunning service plans a few retries over several days, with its own schedule and a customer email at each step. Each retry is a new charge attempt with its own idempotency key that includes the attempt number, since a repeated key would just replay the earlier decline. The customer can update the card in between. If the last retry fails, the subscription is ended or paused after a grace period, and the invoice is voided or written off.",
+      "tradeoff": "Many failures are recovered without anyone noticing, and the customer hears about the rest early. Each extra attempt can cost a bank fee and some banks treat repeated declines as a fraud signal, so the number and spacing of retries is a business choice that should be measured.",
+      "concepts": [{ "slug": "retries-and-backoff" }, { "slug": "idempotency" }, { "slug": "card-payment-lifecycle" }]
+    },
+    {
+      "title": "Post to the ledger and publish events in one transaction",
+      "problem": "Finance, email and access control must hear about every paid invoice, but telling them directly can fail after the money has moved, and a stale paid flag cannot be reconciled with the books.",
+      "fix": "In one database transaction the worker marks the invoice paid, writes balanced ledger entries (a receivable debit, a revenue credit and a tax payable credit that add up to the invoice total) and writes an event to an outbox table. A relay publishes the outbox to a stream. Email sends the receipt, access control keeps the plan active, and finance reads the ledger. Daily reconciliation against the provider's settlement report, as in the payment reconciliation study, finds anything that slipped through.",
+      "tradeoff": "An event exists if and only if the invoice was recorded, and the books always balance. Delivery is at least once, so consumers must ignore events they have already seen, and a refund or a credit note is a new set of entries, never an edit.",
+      "concepts": [{ "slug": "transactional-outbox" }, { "slug": "double-entry-bookkeeping" }, { "slug": "reconciliation-and-settlement" }]
+    }
+  ],
+  "failures": [
+    {
+      "scenario": "A renewal worker crashes after the charge succeeded but before it saved the result",
+      "impact": "The queue delivers the job again, and without a key the next worker would charge the customer a second time.",
+      "answer": "The invoice was saved in the open state with its key before the call, and the same key goes to the provider on every attempt, so the retry returns the original charge. The worker then marks the invoice paid and posts the ledger entries once.",
+      "concepts": [{ "slug": "idempotency" }, { "slug": "message-queues" }, { "slug": "saga" }]
+    },
+    {
+      "scenario": "The scheduler runs twice, or two schedulers run at once",
+      "impact": "Each subscription could get two renewal jobs and two invoices for the same period.",
+      "answer": "A unique constraint on subscription and period makes the second job insert fail, so the system keeps one job and one invoice per period. The scheduler can be run as often as needed, and a lost run is caught up by the next one because the scan looks at next_renewal_at, not at the clock.",
+      "concepts": [{ "slug": "race-conditions-and-atomicity" }, { "slug": "idempotency" }, { "slug": "optimistic-concurrency-and-etags" }]
+    },
+    {
+      "scenario": "The payment provider is slow or down on the busiest day",
+      "impact": "Workers pile up waiting, the batch misses its window, and a retry storm could make the provider's problem worse.",
+      "answer": "Calls have a short timeout and a limit on how many run at once, and workers back off when the provider is slow. Jobs stay on the queue and are finished later, since an invoice only becomes late, not lost. An alert fires when the queue is older than the window.",
+      "concepts": [{ "slug": "backpressure" }, { "slug": "timeouts-and-deadlines" }, { "slug": "alerting" }]
+    },
+    {
+      "scenario": "A job fails every time, for example a customer with a corrupt tax address",
+      "impact": "The same job returns to the queue again and again and uses workers that other renewals need.",
+      "answer": "After a fixed number of failures the job moves to a dead-letter queue and raises a ticket for a person, while the rest of the batch continues. The subscription stays in a visible needs-attention state, and the job can be replayed when the data is fixed.",
+      "concepts": [{ "slug": "dead-letter-queues-and-poison-messages" }, { "slug": "alerting" }, { "slug": "metrics" }]
+    }
+  ],
+  "alternatives": [
+    {
+      "title": "How renewals are triggered",
+      "options": [
+        { "name": "One nightly cron loop", "pro": "Simple to build and to reason about", "con": "Cannot be scaled out, and a crash leaves the state of the batch unknown" },
+        { "name": "A scheduler that fans out jobs to a queue of workers", "pro": "Scales with workers, and a crash costs one job", "con": "More parts, and every step must be safe to repeat" },
+        { "name": "A timer per subscription in a durable workflow engine", "pro": "Each subscription has its own history and retries", "con": "Heavy infrastructure for a task that is mostly one query a day" }
+      ],
+      "pick": "A scheduler with a unique job key per period and a queue of workers. It is the smallest design that scales and survives crashes."
+    },
+    {
+      "title": "When to bill for changes and usage",
+      "options": [
+        { "name": "Charge the proration immediately", "pro": "Cash arrives at once and the customer sees the effect of the change", "con": "More small charges, and more chances for a bank to decline" },
+        { "name": "Add the proration lines to the next renewal invoice", "pro": "One charge per period and fewer failures", "con": "The customer waits to see the bill, and a customer who leaves in between needs a final invoice" }
+      ],
+      "pick": "Charge upgrades right away and put credits from downgrades on the next invoice. The company usually wants cash for new value and customers do not mind a credit."
+    },
+    {
+      "title": "Where tax comes from",
+      "options": [
+        { "name": "A table of rates in the billing code", "pro": "No outside dependency", "con": "Rules and rates change often, and mistakes become legal problems" },
+        { "name": "An external tax service called when the invoice is built", "pro": "Rates and rules are maintained by specialists", "con": "A new dependency, a cost per call, and a failure mode to handle" }
+      ],
+      "pick": "A tax service, with the result stored on the invoice lines so that a finalized invoice never changes if the rules do."
+    }
+  ],
+  "roles": [
+    { "id": "client", "label": "Customer side", "description": "The checkout and account pages where plans are chosen and cards are updated." },
+    { "id": "edge", "label": "Entry points", "description": "The subscription API." },
+    { "id": "async", "label": "Messaging", "description": "The renewal queue and the billing events." },
+    { "id": "compute", "label": "Services", "description": "The scheduler, workers, invoice builder, tax service, dunning and the payment provider." },
+    { "id": "data", "label": "State", "description": "Subscriptions and plans, usage totals and the ledger." }
+  ],
+  "quiz": [
+    {
+      "question": "A nightly job renews 20,000 subscriptions. It crashes after 12,000 charges succeeded, and the scheduler starts the whole job again. What stops the first 12,000 customers from being charged twice?",
+      "options": [
+        "Save a last-renewed timestamp for all customers at the end of the batch, and skip anyone whose timestamp is newer than the start of the run.",
+        "Derive a key from subscription and billing period, save it with the invoice before charging, and send it to the provider on every attempt.",
+        "Take a lock so that only one copy of the job can run at a time, because a second copy after a crash is the only way a repeat can happen.",
+        "Cut the batch into chunks of 1,000 and rely on the provider's fraud filter to block a second charge of the same card within a minute."
+      ],
+      "answer": 1,
+      "explanation": "A key that is the same on every attempt for one invoice lets the provider recognise the repeat and return the original charge. A timestamp written only at the end of the batch is exactly what a crash loses. A lock can expire or be lost, and the crashed copy may have already charged. A fraud filter is not designed to prevent duplicate renewals."
+    },
+    {
+      "question": "A customer on a plan of 3,000 cents per 30-day period upgrades to a plan of 6,000 cents with 20 days left in the period. How should the upgrade invoice treat the change?",
+      "options": [
+        "Charge the full 6,000 cents for the new plan now, because a customer who upgrades starts a new billing period.",
+        "Charge 3,000 cents, the difference between the two prices, because the old plan was already paid for in full.",
+        "Charge 4,000 cents for the 20 days on the new plan and ignore the old plan, because unused time is not refunded.",
+        "Credit 2,000 cents for the unused 20 days of the old plan, charge 4,000 cents for the same days on the new plan, and bill the net of 2,000."
+      ],
+      "answer": 3,
+      "explanation": "Proration credits the unused part of the old plan (3,000 x 20 / 30 = 2,000) and charges the same days on the new one (6,000 x 20 / 30 = 4,000), so the net is 2,000. The difference of the full prices ignores how many days are left, and charging only the new plan ignores the credit the customer is owed."
+    },
+    {
+      "question": "A renewal charge is declined for insufficient funds. Which dunning policy is the best default?",
+      "options": [
+        "Retry every minute for a day with the original idempotency key, because the key makes retries free and the bank may approve a later attempt.",
+        "Retry a few times over several days with a fresh key each time, email the customer, and end the subscription after a grace period.",
+        "End the subscription at once, because a declined card shows that the customer does not want the product and further attempts cost fees.",
+        "Retry once a night forever with one key, and let the customer find out from a cancelled account when it finally works."
+      ],
+      "answer": 1,
+      "explanation": "A decline is a normal, often temporary, result, so spaced retries with customer emails recover money while a grace period bounds the cost. A repeated key replays the earlier answer, so a retry needs a key that includes the attempt number. Minute-by-minute retries look like fraud to banks, and ending at once or retrying forever gives up revenue or keeps the customer in the dark."
+    }
+  ]
+}
