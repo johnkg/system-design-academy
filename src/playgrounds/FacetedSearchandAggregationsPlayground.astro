@@ -1,0 +1,95 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A toy catalog of 12 products with a brand and a color. Toggle the filters to see the result count and the facet counts, and use the shard controls to see what a top-k merge does to a facet count. Assumptions: products are spread over the shards in round robin order, each shard returns only its top values for the facet, and ties break by name. Worked from the rules, not measured on a search engine.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Color filter</b> any, <b>Brand filter</b> any, <b>Shards</b> <b>3</b> and <b>Top values kept per shard</b> <b>1</b>. All <b>12</b> products match, and the exact brand facet is bolt <b>5</b>, acme <b>4</b>, core <b>3</b>. The merged shard answer says bolt <b>4</b>, acme <b>2</b>, so only <b>6</b> of the 12 products are counted.</li>
+    <li>Set <b>Shards</b> to <b>1</b>: one shard sees every product, so the answer is exact, bolt <b>5</b>.</li>
+    <li>Set <b>Shards</b> to <b>6</b>: the merged answer now says acme <b>4</b> and bolt <b>3</b>, so even the order of the top two brands is wrong.</li>
+    <li>Set <b>Shards</b> back to <b>3</b> and <b>Top values kept per shard</b> to <b>3</b>: every brand is kept by every shard, so the counts are exact again.</li>
+    <li>Set the <b>Color filter</b> to black and the <b>Brand filter</b> to bolt: <b>3</b> products match. The brand facet still lists acme <b>2</b> and core <b>1</b>, because it ignores its own filter, while the color facet shows black <b>3</b>, red <b>1</b> and white <b>1</b>.</li>
+  </ol>
+  <div class="pg" data-facet>
+    <div class="pg-row">
+      <label>Color filter <select class="pg-in" data-color><option value="" selected>any</option><option value="black">black</option><option value="white">white</option><option value="red">red</option></select></label>
+      <label>Brand filter <select class="pg-in" data-brand><option value="" selected>any</option><option value="acme">acme</option><option value="bolt">bolt</option><option value="core">core</option></select></label>
+      <label>Shards <input class="pg-in" type="range" min="1" max="6" step="1" value="3" data-s /> <b data-sv></b></label>
+      <label>Top values kept per shard <input class="pg-in" type="range" min="1" max="3" step="1" value="1" data-k /> <b data-kv></b></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Matching products</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Brand facet (exact)</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Color facet (exact)</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Brand facet merged from shards</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+    </div>
+    <span class="pg-note" data-verdict></span>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query } from '../playground';
+
+  type Tone = 'good' | 'bad' | 'mid';
+  type Result = { boxes: [string, string, Tone][]; verdict: string };
+  const BRAND = ['acme', 'acme', 'acme', 'bolt', 'bolt', 'bolt', 'bolt', 'core', 'core', 'core', 'acme', 'bolt'];
+  const COLOR = ['black', 'white', 'black', 'black', 'red', 'white', 'black', 'red', 'white', 'black', 'red', 'black'];
+  const ranked = (m: Map<string, number>): [string, number][] =>
+    [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const count = (col: string[], ids: number[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    ids.forEach((i) => m.set(col[i], (m.get(col[i]) || 0) + 1));
+    return m;
+  };
+  const show = (m: Map<string, number>) => ranked(m).map(([k, c]) => `${k} ${c}`).join(', ') || 'none';
+
+  document.querySelectorAll<HTMLElement>('[data-facet]').forEach((root) => {
+    const q = query(root);
+    const setBox = (i: number, value: string, note: string, tone: Tone) => {
+      q(`[data-o${i}]`).textContent = value; q(`[data-n${i}]`).textContent = note;
+      q<HTMLElement>(`[data-b${i}]`).style.setProperty('--c', tone === 'good' ? 'var(--good)' : tone === 'bad' ? 'var(--bad)' : 'var(--border)');
+    };
+    const compute = (color: string, brand: string, shards: number, k: number): Result => {
+      const ids = BRAND.map((_, i) => i);
+      const hits = ids.filter((i) => (!color || COLOR[i] === color) && (!brand || BRAND[i] === brand));
+      // Multi-select: each facet is counted without its own filter.
+      const brandBase = ids.filter((i) => !color || COLOR[i] === color);
+      const colorBase = ids.filter((i) => !brand || BRAND[i] === brand);
+      const merged = new Map<string, number>();
+      for (let s = 0; s < shards; s++) {
+        const local = count(BRAND, brandBase.filter((i) => i % shards === s));
+        ranked(local).slice(0, k).forEach(([key, c]) => merged.set(key, (merged.get(key) || 0) + c));
+      }
+      const counted = [...merged.values()].reduce((a, b) => a + b, 0);
+      const exactTop = ranked(count(BRAND, brandBase))[0];
+      const mergedTop = ranked(merged)[0];
+      const exact = counted === brandBase.length;
+      const sameTop = !!mergedTop && !!exactTop && mergedTop[0] === exactTop[0];
+      return {
+        boxes: [
+          [`${hits.length} of ${BRAND.length}`, 'a filter only includes or excludes, it adds no score', 'mid'],
+          [show(count(BRAND, brandBase)), brand ? 'counted without the brand filter, so other brands stay visible' : 'counted over the products matching the color filter', 'mid'],
+          [show(count(COLOR, colorBase)), color ? 'counted without the color filter, so other colors stay visible' : 'counted over the products matching the brand filter', 'mid'],
+          [show(merged), `${counted} of ${brandBase.length} products counted`, exact ? 'good' : 'bad'],
+        ],
+        verdict: exact
+          ? 'Every shard kept every brand, so the merged counts are exact.'
+          : sameTop
+            ? 'The merged counts are too low because each shard dropped some brands, but the top brand is still right.'
+            : 'The merged counts are too low and the order of the top brands is wrong: each shard dropped values that add up across shards.',
+      };
+    };
+    function draw() {
+      const color = q<HTMLSelectElement>('[data-color]').value;
+      const brand = q<HTMLSelectElement>('[data-brand]').value;
+      const s = Number(q<HTMLInputElement>('[data-s]').value);
+      const k = Number(q<HTMLInputElement>('[data-k]').value);
+      q('[data-sv]').textContent = String(s);
+      q('[data-kv]').textContent = String(k);
+      const r = compute(color, brand, s, k);
+      r.boxes.forEach((b, i) => setBox(i + 1, b[0], b[1], b[2]));
+      q('[data-verdict]').textContent = r.verdict;
+    }
+    root.addEventListener('input', draw);
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
