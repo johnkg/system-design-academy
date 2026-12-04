@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-15',
+    title: 'Breadth round: billing, actors, contracts, facets, replication lag, and three designs',
+    items: [
+      { text: 'Five new concepts outside AI: subscription billing and proration, the actor model and message passing, contract testing for services, faceted search and aggregations, and replication lag with read-your-writes. Each has a diagram, a playground, code in three languages and a quiz.', href: 'concepts/subscription-billing-and-proration/' },
+      { text: 'Three new case studies: a subscription billing system, a distributed counter service and an online judge platform, each with a calculator and a simulation.', href: 'case-studies/subscription-billing-system/' },
+    ],
+  },
+  {
     date: '2026-12-14',
     title: 'AI depth, round five: data, embeddings, privacy, forgetting, and three designs',
     items: [
