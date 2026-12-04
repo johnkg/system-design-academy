@@ -1,5 +1,5 @@
 # A toy actor: a bounded mailbox, one message handled at a time, deterministic ticks.
-# Two senders (A on even arrivals, B on odd arrivals) send to one actor.
+# Two senders (A on odd arrivals, B on even arrivals) send to one actor.
 
 TICKS = 60
 
