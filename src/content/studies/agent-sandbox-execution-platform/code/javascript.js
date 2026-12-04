@@ -21,12 +21,12 @@ function report(pool, refill) {
   const total = warm + cold;
   const share = Math.floor((cold * 100 + Math.floor(total / 2)) / total);
   const avg = Math.floor((warm * WARM_MS + cold * COLD_MS + Math.floor(total / 2)) / total);
-  console.log(`pool ${pool}, refill ${refill}/s: ${cold} cold of ${total} starts (${share}%), average start ${avg} ms, idle cost ${Math.floor((pool * IDLE_CENTS_PER_DAY) / 100)} dollars a day`);
+  console.log(`pool ${pool}, refill ${refill}/s: ${cold} cold of ${total} starts (${share}%), average start ${avg} ms, idle cost ${Math.floor((pool * IDLE_CENTS_PER_DAY + 50) / 100)} dollars a day`);
 }
 
 report(100, 40);
 report(200, 40);
-report(300, 40);
+report(340, 40);
 report(100, 70);
 
 // Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.

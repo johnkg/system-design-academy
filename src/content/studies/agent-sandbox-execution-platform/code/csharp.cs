@@ -30,14 +30,14 @@ public static class Program
         var total = warm + cold;
         var share = (cold * 100 + total / 2) / total;
         var avg = (warm * WarmMs + cold * ColdMs + total / 2) / total;
-        Console.WriteLine($"pool {pool}, refill {refill}/s: {cold} cold of {total} starts ({share}%), average start {avg} ms, idle cost {pool * IdleCentsPerDay / 100} dollars a day");
+        Console.WriteLine($"pool {pool}, refill {refill}/s: {cold} cold of {total} starts ({share}%), average start {avg} ms, idle cost {(pool * IdleCentsPerDay + 50) / 100} dollars a day");
     }
 
     public static void Main()
     {
         Report(100, 40);
         Report(200, 40);
-        Report(300, 40);
+        Report(340, 40);
         Report(100, 70);
 
         // Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.

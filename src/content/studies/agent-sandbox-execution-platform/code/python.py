@@ -21,12 +21,12 @@ def report(pool, refill):
     total = warm + cold
     share = (cold * 100 + total // 2) // total
     avg = (warm * WARM_MS + cold * COLD_MS + total // 2) // total
-    print(f"pool {pool}, refill {refill}/s: {cold} cold of {total} starts ({share}%), average start {avg} ms, idle cost {pool * IDLE_CENTS_PER_DAY // 100} dollars a day")
+    print(f"pool {pool}, refill {refill}/s: {cold} cold of {total} starts ({share}%), average start {avg} ms, idle cost {(pool * IDLE_CENTS_PER_DAY + 50) // 100} dollars a day")
 
 
 report(100, 40)
 report(200, 40)
-report(300, 40)
+report(340, 40)
 report(100, 70)
 
 # Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.
