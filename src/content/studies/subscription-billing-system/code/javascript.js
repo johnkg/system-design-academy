@@ -29,7 +29,7 @@ function invoiceFor(sub) {
   return { plan: sub.planCents, usage, subtotal, tax, total: subtotal + tax };
 }
 
-// A pretend payment provider that remembers the key of every charge, like the major providers do.
+// A pretend payment provider that remembers the key of every charge, like providers that support idempotency keys, such as Stripe, do.
 class Provider {
   constructor() { this.charges = new Map(); }
   charge(key, cents) {
@@ -55,7 +55,7 @@ class BillingService {
     this.post(inv);
   }
 
-  post(inv) { // three entries that balance: what the customer owes, our revenue, and tax owed to the government
+  post(inv) { // three entries that balance: money due from the provider until settlement, our revenue, and tax owed to the government
     this.ledger.push({ account: 'receivable', debit: inv.total, credit: 0 });
     this.ledger.push({ account: 'revenue', debit: 0, credit: inv.subtotal });
     this.ledger.push({ account: 'tax_payable', debit: 0, credit: inv.tax });

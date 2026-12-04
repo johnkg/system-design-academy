@@ -71,7 +71,7 @@ class Invoice
     public string State = "charging";
 }
 
-// A pretend payment provider that remembers the key of every charge, like the major providers do.
+// A pretend payment provider that remembers the key of every charge, like providers that support idempotency keys, such as Stripe, do.
 class Provider
 {
     public Dictionary<string, long> Charges = new();
@@ -109,7 +109,7 @@ class BillingService
         Post(inv);
     }
 
-    // three entries that balance: what the customer owes, our revenue, and tax owed to the government
+    // three entries that balance: money due from the provider until settlement, our revenue, and tax owed to the government
     void Post(Invoice inv)
     {
         Ledger.Add(new Entry("receivable", inv.Total, 0));

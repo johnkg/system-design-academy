@@ -135,7 +135,7 @@ public static class Program
         var need = 105 * 6;
         Console.WriteLine($"Little: 105/s x 6 s = {need} workers, with 30 percent headroom {need * 130 / 100}");
 
-        // Fair order: take one submission per user per round, so one flooder cannot push the others to the back.
+        // Fair order: take one submission per user per round, so one flooder cannot push the others to the back. Assume they arrived as ana's 3, then bo's 2, then cy's 1.
         var queued = new Dictionary<string, int> { ["ana"] = 3, ["bo"] = 2, ["cy"] = 1 };
         var names = queued.Keys.OrderBy(u => u, StringComparer.Ordinal).ToList();
         var fair = new List<string>();

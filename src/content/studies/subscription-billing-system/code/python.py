@@ -37,7 +37,7 @@ def invoice_for(sub):
 
 
 class Provider:
-    # A pretend payment provider that remembers the key of every charge, like the major providers do.
+    # A pretend payment provider that remembers the key of every charge, like providers that support idempotency keys, such as Stripe, do.
     def __init__(self):
         self.charges = {}
 
@@ -77,7 +77,7 @@ class BillingService:
         self.post(inv)
 
     def post(self, inv):
-        # three entries that balance: what the customer owes, our revenue, and tax owed to the government
+        # three entries that balance: money due from the provider until settlement, our revenue, and tax owed to the government
         self.ledger.append({"account": "receivable", "debit": inv["total"], "credit": 0})
         self.ledger.append({"account": "revenue", "debit": 0, "credit": inv["subtotal"]})
         self.ledger.append({"account": "tax_payable", "debit": 0, "credit": inv["tax"]})

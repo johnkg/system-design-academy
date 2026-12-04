@@ -102,7 +102,7 @@ for (const [cap, workers] of [[6, 300], [2, 300], [1, 300], [6, 640]]) {
 const need = 105 * 6;
 console.log(`Little: 105/s x 6 s = ${need} workers, with 30 percent headroom ${Math.floor((need * 130) / 100)}`);
 
-// Fair order: take one submission per user per round, so one flooder cannot push the others to the back.
+// Fair order: take one submission per user per round, so one flooder cannot push the others to the back. Assume they arrived as ana's 3, then bo's 2, then cy's 1.
 const queued = { ana: 3, bo: 2, cy: 1 };
 const names = Object.keys(queued).sort();
 const fair = [], fifo = [];

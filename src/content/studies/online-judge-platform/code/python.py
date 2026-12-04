@@ -105,7 +105,7 @@ for cap, workers in [(6, 300), (2, 300), (1, 300), (6, 640)]:
 need = 105 * 6
 print(f"Little: 105/s x 6 s = {need} workers, with 30 percent headroom {need * 130 // 100}")
 
-# Fair order: take one submission per user per round, so one flooder cannot push the others to the back.
+# Fair order: take one submission per user per round, so one flooder cannot push the others to the back. Assume they arrived as ana's 3, then bo's 2, then cy's 1.
 queued = {"ana": 3, "bo": 2, "cy": 1}
 fair = [f"{u}{r}" for r in range(1, 4) for u in sorted(queued) if r <= queued[u]]
 fifo = [f"{u}{r}" for u in sorted(queued) for r in range(1, queued[u] + 1)]
