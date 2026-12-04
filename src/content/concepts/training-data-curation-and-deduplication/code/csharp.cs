@@ -62,7 +62,7 @@ public static class Program
             Console.WriteLine($"{x} vs {y}: exact Jaccard {F(exact, 3)}, MinHash estimate with {NumHashes} hashes {F((double)same / NumHashes, 3)}");
         }
 
-        // Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with b = 20 and r = 450 (Lee et al.).
+        // Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with r = 450 bands of b = 20 hashes each (Lee et al.'s notation; many textbooks swap the letters).
         const int B = 20, R = 450;
         foreach (var s in new[] { 0.5, 0.7, 0.8, 0.9 })
         {

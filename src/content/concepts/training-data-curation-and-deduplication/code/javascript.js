@@ -48,7 +48,7 @@ for (const [x, y] of [["A", "B"], ["A", "C"]]) {
   console.log(`${x} vs ${y}: exact Jaccard ${exact.toFixed(3)}, MinHash estimate with ${NUM_HASHES} hashes ${(same / NUM_HASHES).toFixed(3)}`);
 }
 
-// Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with b = 20 and r = 450 (Lee et al.).
+// Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with r = 450 bands of b = 20 hashes each (Lee et al.'s notation; many textbooks swap the letters).
 const B = 20, R = 450;
 for (const s of [0.5, 0.7, 0.8, 0.9]) {
   const p = 1 - Math.pow(1 - Math.pow(s, B), R);

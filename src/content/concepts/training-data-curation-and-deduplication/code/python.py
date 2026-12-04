@@ -42,7 +42,7 @@ for x, y in (("A", "B"), ("A", "C")):
     estimate = sum(p == q for p, q in zip(sigs[x], sigs[y])) / NUM_HASHES
     print(f"{x} vs {y}: exact Jaccard {exact:.3f}, MinHash estimate with {NUM_HASHES} hashes {estimate:.3f}")
 
-# Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with b = 20 and r = 450 (Lee et al.).
+# Probability that a pair becomes a candidate: 1 - (1 - s^b)^r with r = 450 bands of b = 20 hashes each (Lee et al.'s notation; many textbooks swap the letters).
 B, R = 20, 450
 for s in (0.5, 0.7, 0.8, 0.9):
     p = 1 - (1 - s ** B) ** R
