@@ -1,4 +1,4 @@
-# A warm pool absorbing a burst, a pool size from Little's law, an egress allow list with a credential broker,
+# A warm pool absorbing a burst, peak capacity from Little's law, an egress allow list with a credential broker,
 # and a watchdog that kills runaway jobs, in Python.
 # All numbers are an example, not measurements.
 COLD_MS, WARM_MS = 1500, 150  # start time from a cold boot, and from a ready sandbox in the pool
@@ -32,7 +32,7 @@ report(100, 70)
 # Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.
 peak_starts, seconds_each, headroom_percent = 70, 8, 25
 busy = peak_starts * seconds_each
-print(f"{peak_starts} starts/s x {seconds_each} s = {busy} busy sandboxes, pool target {busy * (100 + headroom_percent) // 100}")
+print(f"{peak_starts} starts/s x {seconds_each} s = {busy} busy sandboxes, capacity target {busy * (100 + headroom_percent) // 100}")
 
 # Egress: allow list per tenant. The value is the credential the broker adds, or "" for none.
 ALLOW = {"pypi.org": "", "api.example.com": "example-api-token"}

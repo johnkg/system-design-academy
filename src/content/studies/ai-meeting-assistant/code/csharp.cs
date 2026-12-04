@@ -71,7 +71,7 @@ public static class Program
     {
         if (!allowed) return "do not capture";
         if (!notice) return "wait until the notice is shown";
-        return objections > 0 ? "pause and ask the host" : "capture";
+        return objections > 0 ? "stop capture, apply the organization's rule" : "capture";
     }
 
     public static void Main()

@@ -94,7 +94,7 @@ def capture_state(allowed, notice, objections):
         return "do not capture"
     if not notice:
         return "wait until the notice is shown"
-    return "pause and ask the host" if objections else "capture"
+    return "stop capture, apply the organization's rule" if objections else "capture"
 
 
 for allowed, notice, objections in ((True, True, 0), (True, True, 1), (True, False, 0), (False, True, 0)):

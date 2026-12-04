@@ -91,7 +91,7 @@ console.log(`retention ${RETENTION_DAYS} days, ${MEETINGS.filter(([, hold]) => h
 function captureState(allowed, notice, objections) {
   if (!allowed) return "do not capture";
   if (!notice) return "wait until the notice is shown";
-  return objections ? "pause and ask the host" : "capture";
+  return objections ? "stop capture, apply the organization's rule" : "capture";
 }
 
 for (const [allowed, notice, objections] of [[true, true, 0], [true, true, 1], [true, false, 0], [false, true, 0]]) {

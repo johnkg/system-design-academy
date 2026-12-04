@@ -1,4 +1,4 @@
-// A warm pool absorbing a burst, a pool size from Little's law, an egress allow list with a credential broker,
+// A warm pool absorbing a burst, peak capacity from Little's law, an egress allow list with a credential broker,
 // and a watchdog that kills runaway jobs, in C#.
 // All numbers are an example, not measurements.
 using System;
@@ -43,7 +43,7 @@ public static class Program
         // Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.
         const int peakStarts = 70, secondsEach = 8, headroomPercent = 25;
         var busy = peakStarts * secondsEach;
-        Console.WriteLine($"{peakStarts} starts/s x {secondsEach} s = {busy} busy sandboxes, pool target {busy * (100 + headroomPercent) / 100}");
+        Console.WriteLine($"{peakStarts} starts/s x {secondsEach} s = {busy} busy sandboxes, capacity target {busy * (100 + headroomPercent) / 100}");
 
         // Egress: allow list per tenant. The value is the credential the broker adds, or "" for none.
         var allow = new Dictionary<string, string> { ["pypi.org"] = "", ["api.example.com"] = "example-api-token" };

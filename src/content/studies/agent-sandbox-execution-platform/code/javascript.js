@@ -1,4 +1,4 @@
-// A warm pool absorbing a burst, a pool size from Little's law, an egress allow list with a credential broker,
+// A warm pool absorbing a burst, peak capacity from Little's law, an egress allow list with a credential broker,
 // and a watchdog that kills runaway jobs, in JavaScript.
 // All numbers are an example, not measurements.
 const COLD_MS = 1500, WARM_MS = 150; // start time from a cold boot, and from a ready sandbox in the pool
@@ -32,7 +32,7 @@ report(100, 70);
 // Little's law: busy sandboxes = starts per second x seconds per job, plus headroom.
 const peakStarts = 70, secondsEach = 8, headroomPercent = 25;
 const busy = peakStarts * secondsEach;
-console.log(`${peakStarts} starts/s x ${secondsEach} s = ${busy} busy sandboxes, pool target ${Math.floor((busy * (100 + headroomPercent)) / 100)}`);
+console.log(`${peakStarts} starts/s x ${secondsEach} s = ${busy} busy sandboxes, capacity target ${Math.floor((busy * (100 + headroomPercent)) / 100)}`);
 
 // Egress: allow list per tenant. The value is the credential the broker adds, or "" for none.
 const ALLOW = { "pypi.org": "", "api.example.com": "example-api-token" };
