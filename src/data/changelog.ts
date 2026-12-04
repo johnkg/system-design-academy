@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-14',
+    title: 'AI depth, round five: data, embeddings, privacy, forgetting, and three designs',
+    items: [
+      { text: 'Four new AI concepts: training data curation and deduplication, contrastive learning for embeddings, differential privacy and federated learning, and continual learning and catastrophic forgetting. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/training-data-curation-and-deduplication/' },
+      { text: 'Three new case studies: an AI meeting assistant, a sandbox platform for AI agents, and a training data pipeline for language models, each with a calculator and a simulation.', href: 'case-studies/ai-meeting-assistant/' },
+    ],
+  },
+  {
     date: '2026-12-13',
     title: 'Related case studies on every design',
     items: [
