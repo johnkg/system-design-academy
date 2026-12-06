@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-16',
+    title: 'AI depth, round six: agents that act, and keeping them safe',
+    items: [
+      { text: 'Four new concepts: multi-agent systems and coordination, computer use and GUI agents, agent safety and least privilege, and red teaming and adversarial robustness. Each has a simulation, code in JavaScript, Python and C#, and its sources.', href: 'concepts/agent-safety-and-least-privilege/' },
+      { text: 'Three new case studies: a browser automation agent platform, a policy gateway between agents and company tools, and an evaluation harness for agents, each with a calculator and a simulation. A new path, Agents you can trust, ties them together.', href: 'case-studies/agent-action-gateway/' },
+    ],
+  },
+  {
     date: '2026-12-15',
     title: 'Breadth round: billing, actors, contracts, facets, replication lag, and three designs',
     items: [
