@@ -121,6 +121,13 @@ export const paths: LearningPath[] = [
     steps: [c('mixture-of-experts'), c('flash-attention-and-memory-efficient-attention'), c('state-space-models-and-linear-attention'), c('speculative-decoding'), c('disaggregated-prefill-and-decode'), c('chain-of-thought-and-test-time-compute'), c('tree-search-and-process-verification'), c('alignment-rlhf-dpo-and-reward-hacking'), c('distillation-and-synthetic-data'), c('continual-learning-and-catastrophic-forgetting'), c('multimodal-models-and-clip'), c('diffusion-models')],
   },
   {
+    id: 'agents-you-can-trust',
+    title: 'Agents you can trust',
+    audience: 'Going deeper',
+    blurb: 'What changes when a model can act: tools and memory, several agents working together, agents that drive a browser, then safety, red teaming and the harnesses and gateways that keep them in check.',
+    steps: [c('agents-and-tool-use'), c('multi-agent-systems-and-coordination'), c('computer-use-and-gui-agents'), c('agent-safety-and-least-privilege'), c('red-teaming-and-adversarial-robustness'), s('browser-automation-agent-platform'), s('agent-action-gateway'), s('agent-evaluation-harness')],
+  },
+  {
     id: 'principles-for-newcomers',
     title: 'Design principles: a first tour',
     audience: 'Writing code',
