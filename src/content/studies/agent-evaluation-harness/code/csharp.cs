@@ -28,7 +28,7 @@ public static class Program
     public static void Main()
     {
         // Successes out of 5 trials for each task in a small example suite.
-        var counts = new List<int> { 5, 4, 5, 2, 0, 5, 4, 5 };
+        var counts = new List<int> { 5, 4, 5, 1, 0, 5, 4, 5 };
         foreach (var k in new[] { 1, 3, 5 })
         {
             var hat = counts.Sum(c => PassHat(c, Trials, k)) / counts.Count;

@@ -4,7 +4,7 @@ from math import comb
 
 TRIALS = 5
 # Successes out of 5 trials for each task in a small example suite.
-RESULTS = {"fix-null-bug": 5, "add-endpoint": 4, "rename-api": 5, "parse-logs": 2,
+RESULTS = {"fix-null-bug": 5, "add-endpoint": 4, "rename-api": 5, "parse-logs": 1,
            "migrate-db": 0, "write-tests": 5, "refund-flow": 4, "cleanup-cache": 5}
 
 

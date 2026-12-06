@@ -2,7 +2,7 @@
 // All numbers are an example, not measurements.
 const TRIALS = 5;
 // Successes out of 5 trials for each task in a small example suite.
-const RESULTS = { 'fix-null-bug': 5, 'add-endpoint': 4, 'rename-api': 5, 'parse-logs': 2,
+const RESULTS = { 'fix-null-bug': 5, 'add-endpoint': 4, 'rename-api': 5, 'parse-logs': 1,
   'migrate-db': 0, 'write-tests': 5, 'refund-flow': 4, 'cleanup-cache': 5 };
 const counts = Object.values(RESULTS);
 
