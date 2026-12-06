@@ -95,6 +95,7 @@ for (const s of kinds.patterns) if (!meta[`patterns/${s}`].quiz) err(`patterns/$
 
 // 3. Quiz sanity (the schema already checks shapes: this is about meaning and style).
 const OPTIONS = 4; // per question, as in src/content.config.ts
+const MAX_LENGTH_RATIO = 1.6; // the correct option may not be this many times longer than the next longest one (a giveaway)
 const MAX_LONGEST_SHARE = 35; // % of questions whose correct option may be the single longest (chance is 100 / OPTIONS)
 const positional = /\b([Oo]ption|[Aa]nswer|[Cc]hoice) [A-D]\b|\b[Tt]he (first|second|third|fourth|last|top|bottom) (option|choice)\b|\([A-D]\)/;
 const dist = { positions: Array(OPTIONS).fill(0), longest: 0, total: 0 };
@@ -107,7 +108,11 @@ for (const [id, m] of Object.entries(meta)) {
     if (/[—–]/.test(`${q.question} ${q.explanation} ${q.options.join(' ')}`)) warn(w, 'contains a dash character (house style prefers commas or full stops)');
     const lens = q.options.map((o) => o.length), top = Math.max(...lens);
     dist.total++; dist.positions[q.answer]++;
-    if (lens[q.answer] === top && lens.filter((l) => l === top).length === 1) dist.longest++;
+    if (lens[q.answer] === top && lens.filter((l) => l === top).length === 1) {
+      dist.longest++;
+      const next = Math.max(...lens.filter((_, k) => k !== q.answer));
+      if (top >= MAX_LENGTH_RATIO * next) err(w, `the correct option is ${(top / next).toFixed(1)}x longer than the next longest, which gives it away`);
+    }
   });
 }
 const share = dist.total ? Math.round((100 * dist.longest) / dist.total) : 0;
