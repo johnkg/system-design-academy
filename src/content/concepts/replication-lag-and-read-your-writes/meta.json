@@ -1,0 +1,162 @@
+{
+  "name": "Replication Lag and Read-Your-Writes",
+  "factChecked": "2026-12-04",
+  "area": "databases",
+  "difficulty": "intermediate",
+  "intent": "Understand why a read replica falls behind its primary, which odd behaviours users see when it does, how to route reads so a user always sees their own changes, and how to measure lag in seconds and in bytes.",
+  "scenario": "A user changes their display name and the page reloads. The write went to the primary, the reload was served by a replica that is five seconds behind, and the old name is back on screen. The user saves again, then files a bug report.",
+  "problem": "Asynchronous replicas are never exactly current, and under bursts of writes they can be seconds or minutes behind. Nothing breaks loudly: the data is correct, just old. Users see changes vanish, counters run backwards, and support cannot reproduce it, because by the time anyone looks the replica has caught up.",
+  "howItWorks": [
+    {
+      "title": "Why a replica falls behind",
+      "text": "The primary writes its change log (the write-ahead log or binlog) and the replica applies it. Lag appears whenever the replica applies more slowly than the primary writes. Common causes are a single apply thread facing many concurrent writers, a very large transaction that the replica must replay as one unit, long read queries on the replica that hold back or conflict with replay, and a slow or congested network link. Lag is a queue: it grows at the difference between the write rate and the apply rate, and drains only at the difference the other way."
+    },
+    {
+      "title": "Three anomalies users notice",
+      "text": "Read your own write: you save, reload, and the old value is shown. Monotonic reads: two reads in a row go to different replicas and the second one is older, so the comment count goes from 42 to 39. Monotonic reads: two reads in a row go to different replicas and the second one is older, so the comment count goes from 42 to 39 and time seems to go backwards. Consistent prefix reads: writes that happened in order are seen out of order, for example an answer appears before the question it replies to. All are the same root cause, a read served by a copy that has not yet applied some change you already know about. All are the same root cause, a read served by a copy that has not yet applied some change you already know about."
+    },
+    {
+      "title": "Fix one: read from the primary for a while",
+      "text": "After a user writes, send that user reads to the primary for a short window, for example a few seconds, and let everyone else use replicas. It is easy to build, but the window is a guess: if lag is longer than the window the stale read returns, and if it is shorter than the window you send traffic to the primary for no reason."
+    },
+    {
+      "title": "Fix two: carry a position token",
+      "text": "After a write commits, the application reads the primary's log position (in PostgreSQL pg_current_wal_lsn(); in MySQL the GTID set, for example via session_track_gtids). The session stores it. On a read, the router sends the query to a replica only if that replica has applied at least that position, otherwise to the primary or to a replica that has. PostgreSQL exposes the replica position as pg_last_wal_replay_lsn(), and MySQL has WAIT_FOR_EXECUTED_GTID_SET() to wait for a position. This is exact, and costs primary load only while the replica is actually behind. Keeping the highest position the session has ever seen, not only its own write, also gives monotonic reads."
+    },
+    {
+      "title": "Fix three: sticky and lag-aware routing",
+      "text": "Pinning a session to one replica (sticky routing) stops reads going backwards between replicas, but does not help read your own write, because that replica may still be behind. Lag-aware routing removes replicas that are more than a threshold behind from the pool. It shrinks the problem but does not remove it: a replica that is half a second behind still serves a stale read to a user who wrote 100 ms ago."
+    },
+    {
+      "title": "Monitor lag in seconds and in bytes",
+      "text": "Seconds tell users how stale the data is, bytes tell operators how much work is queued. PostgreSQL reports both: pg_stat_replication has write_lag, flush_lag and replay_lag as time intervals, and the LSN columns with pg_wal_lsn_diff give a byte difference. Neither alone is enough. A time lag can show nothing when the primary is idle, and a byte lag of 100 MB is harmless at 500 MB/s of replay and serious at 1 MB/s. Alert on lag time against the freshness you promised, and watch bytes to see whether the backlog is growing."
+    }
+  ],
+  "pros": [
+    "Position tokens give an exact read-your-writes guarantee",
+    "Most reads, from users who did not just write, still go to replicas",
+    "Lag measured in seconds maps directly to what users will see",
+    "Bytes of lag show a growing backlog before users notice"
+  ],
+  "cons": [
+    "Tokens add state to the session and a router that knows replica positions",
+    "The primary takes extra reads whenever replicas fall behind, which is also when it is busiest",
+    "Time-window rules are guesses that fail when lag exceeds the window",
+    "Lag figures can mislead: time lag may read zero on an idle primary, and byte lag ignores replay speed"
+  ],
+  "whenToUse": [
+    "Users change something and immediately look at it: profile, settings, a posted comment or order",
+    "Replicas serve most reads and some lag is normal, so the guarantee must be per user, not global",
+    "You need to know whether a replica is safe to read from, for routing or for failover"
+  ],
+  "whenNotToUse": [
+    "Do not use the primary-for-N-seconds rule on its own where lag can exceed N seconds",
+    "Do not rely on session tokens for decisions across users, such as two buyers racing for the last item; use a transaction on the primary",
+    "Do not add replicas to fix lag caused by one slow apply thread; the new replicas fall behind in the same way"
+  ],
+  "pitfalls": [
+    "Alerting on average lag, when the harm is in the peak during a burst or a bulk job",
+    "Reading lag only from the primary side, without checking what the replica has applied",
+    "Letting a long analytics query on a replica conflict with replay, which then waits (in PostgreSQL up to max_standby_streaming_delay, 30 s by default) and leaves everyone reading from that replica behind",
+    "Routing the fallback read to a replica that is also behind, instead of the primary"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "database-replication"
+    },
+    {
+      "kind": "concept",
+      "slug": "consistency-models"
+    },
+    {
+      "kind": "concept",
+      "slug": "write-ahead-log"
+    },
+    {
+      "kind": "concept",
+      "slug": "load-balancing"
+    },
+    {
+      "kind": "concept",
+      "slug": "metrics"
+    }
+  ],
+  "roles": [
+    {
+      "id": "client",
+      "label": "Client",
+      "description": "Writes, then reads its own data back"
+    },
+    {
+      "id": "router",
+      "label": "Router",
+      "description": "Chooses primary or replica using the session token"
+    },
+    {
+      "id": "primary",
+      "label": "Primary",
+      "description": "Takes writes and returns the log position of each"
+    },
+    {
+      "id": "replica",
+      "label": "Replica",
+      "description": "Applies the log; may be behind"
+    }
+  ],
+  "sources": [
+    {
+      "title": "Designing Data-Intensive Applications (1st edition), chapter 5: Replication (Problems with Replication Lag)",
+      "publisher": "Martin Kleppmann, O'Reilly",
+      "year": 2017,
+      "url": "https://dataintensive.net/"
+    },
+    {
+      "title": "PostgreSQL documentation: Hot Standby (query conflicts and max_standby_streaming_delay)",
+      "publisher": "PostgreSQL Global Development Group",
+      "year": 2024,
+      "url": "https://www.postgresql.org/docs/current/hot-standby.html"
+    },
+    {
+      "title": "PostgreSQL documentation: The Cumulative Statistics System (pg_stat_replication: write_lag, flush_lag, replay_lag)",
+      "publisher": "PostgreSQL Global Development Group",
+      "year": 2024,
+      "url": "https://www.postgresql.org/docs/current/monitoring-stats.html"
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A user saves a setting and the primary returns log position 1050. The router checks the replicas: one has applied up to 1020, the other up to 1080. How should a session-token router send the user's next read?",
+      "options": [
+        "To the replica at 1020, because it is the least loaded of the two",
+        "To the replica at 1080, or to the primary, because only they have applied position 1050",
+        "To the primary only, and for the next 5 minutes whatever the replicas report",
+        "To either replica, then retry on the other one if the value looks old"
+      ],
+      "answer": 1,
+      "explanation": "A replica can serve the read only if its applied position is at least the token, and 1080 is at least 1050 while 1020 is not. The primary is always current. The router needs no timer and no guessing, and retrying on a value that merely looks old cannot be told apart from a correct one."
+    },
+    {
+      "question": "The primary writes 2 MB of log per second and a replica can replay only 1.5 MB per second. After one minute of this load, how far behind is the replica, and how long would it take to catch up if writes stopped?",
+      "options": [
+        "30 MB behind, and 60 seconds to catch up",
+        "120 MB behind, and 80 seconds to catch up",
+        "30 MB behind, and 20 seconds to catch up",
+        "Not behind, because 1.5 MB per second is close enough to 2 MB per second"
+      ],
+      "answer": 2,
+      "explanation": "The backlog grows by 2 - 1.5 = 0.5 MB per second, so 30 MB after 60 seconds. At 1.5 MB per second replay, 30 MB takes 20 seconds. Lag in bytes and in seconds are different units of the same backlog, and the time depends on the replay speed."
+    },
+    {
+      "question": "Lag is climbing on every replica while the primary has spare CPU. Each replica shows one core at 100 percent and the others idle. What is the most likely cause, and what helps?",
+      "options": [
+        "The network link is saturated, so buy a faster link between the nodes",
+        "The primary is sending too much, so the clients should write less often",
+        "The replicas need more read capacity, so add three more replicas to share the load",
+        "Replay is limited by a single apply thread, so use parallel apply or smaller write bursts"
+      ],
+      "answer": 3,
+      "explanation": "One saturated core on the replica points at serial replay, not at the network or at read traffic. More replicas would each replay the same log at the same speed and fall behind in the same way. Parallel apply where the database supports it, or smoothing the write bursts, attacks the bottleneck."
+    }
+  ]
+}

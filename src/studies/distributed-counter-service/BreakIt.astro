@@ -1,0 +1,63 @@
+---
+import PlaygroundShell from '../../components/PlaygroundShell.astro';
+import RangeField from '../../components/RangeField.astro';
+---
+<PlaygroundShell title="Break it: a hot key on one shard" hint="One post is viewed 200,000 times per second and its counter lives on one shard. Split it into sub-counters or buffer the writes, and watch the shard.">
+  <ol class="how">
+    <li>At the start the hot key has <b>1</b> counter and no buffer. All <b>200,000</b> writes per second hit one shard planned for 35,000: it is at <b>571</b> percent of its capacity and <b>82.5</b> percent of the increments are rejected.</li>
+    <li>Raise the sub-counters to <b>6</b>. Each shard now gets <b>33,333</b> writes per second, <b>95.2</b> percent of its capacity, and nothing is rejected. Reading the total now has to ask 6 shards.</li>
+    <li>Set the sub-counters back to 1 and set the flush interval to <b>1000</b> ms. The 200 app servers send one write each per second, so the shard sees <b>200</b> writes per second. The price is a count up to 1,000 ms old, and up to <b>200,000</b> increments held in memory across the 200 servers; one server crash loses its share, about 1,000.</li>
+    <li>Set the flush interval to <b>100</b> ms: the shard sees <b>2,000</b> writes per second (<b>5.7</b> percent of its capacity), the lag drops to 100 ms and the increments at risk drop to <b>20,000</b>.</li>
+    <li>With the flush interval at 1000 ms, raise the hot key writes to <b>500</b> thousand per second: the shard still sees 200 writes per second. Buffering makes the load on the shard independent of how hot the key is.</li>
+  </ol>
+  <div class="pg brk" data-brk>
+    <div class="pg-row">
+      <RangeField label="Hot key writes (thousands per second)" name="rate" min="10" max="500" step="10" value="200" />
+      <RangeField label="Sub-counters for the hot key" name="subs" min="1" max="32" step="1" value="1" />
+      <RangeField label="Buffer flush interval (ms, 0 means no buffer)" name="flush" min="0" max="5000" step="100" value="0" />
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Load on each shard</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Increments rejected</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>A read of the total asks</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Held in memory across all servers</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+    </div>
+    <p class="pg-out" data-verdict aria-live="polite"></p>
+    <p class="pg-note">Model, with illustrative numbers: a shard is planned for 35,000 writes per second (about 70 percent of the 50,000 it can do), and this toy rejects anything above that. There are 200 app servers, and each sends the writes for the hot key evenly. Without a buffer every increment is its own write to a randomly chosen sub-counter. With a buffer each server sends one write per flush interval carrying everything it has counted, to a randomly chosen sub-counter. Each sub-counter lives on its own shard, a flush never sends more writes than there are increments, and writes above a shard's capacity are rejected. Real systems also have queues, retries and uneven random choices that this toy leaves out.</p>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query, formatThousands, formatOneDecimalBelow100 } from '../../playground';
+  document.querySelectorAll<HTMLElement>('[data-brk]').forEach((root) => {
+    const q = query(root);
+    const SHARD_OPS = 35000; const SERVERS = 200; const MS_PER_S = 1000; const PERCENT = 100; const THOUSAND = 1000;
+    type Tone = 'good' | 'bad' | 'mid';
+    const setBox = (i: number, value: string, note: string, tone: Tone) => {
+      q(`[data-o${i}]`).textContent = value; q(`[data-n${i}]`).textContent = note;
+      q<HTMLElement>(`[data-b${i}]`).style.setProperty('--c', tone === 'good' ? 'var(--good)' : tone === 'bad' ? 'var(--bad)' : 'var(--border)');
+    };
+    function draw() {
+      const hot = Number(q<HTMLInputElement>('[data-rate]').value) * THOUSAND;
+      const subs = Number(q<HTMLInputElement>('[data-subs]').value);
+      const flush = Number(q<HTMLInputElement>('[data-flush]').value);
+      q('[data-rateval]').textContent = String(hot / THOUSAND); q('[data-subsval]').textContent = String(subs); q('[data-flushval]').textContent = formatThousands(flush);
+      const writes = flush === 0 ? hot : Math.min(hot, (SERVERS * MS_PER_S) / flush); // store writes per second for the hot key
+      const perShard = writes / subs;
+      const load = (perShard / SHARD_OPS) * PERCENT;
+      const rejected = perShard > SHARD_OPS ? (1 - SHARD_OPS / perShard) * PERCENT : 0;
+      const atRisk = flush === 0 ? 0 : Math.round((hot * flush) / MS_PER_S);
+      setBox(1, `${formatOneDecimalBelow100(load)} %`, `${formatThousands(Math.round(perShard))} writes per second reach each shard, which takes ${formatThousands(SHARD_OPS)}`, load > PERCENT ? 'bad' : 'good');
+      setBox(2, `${formatOneDecimalBelow100(rejected)} %`, rejected > 0 ? 'counts are lost and the shard may fall behind' : 'every increment is accepted', rejected > 0 ? 'bad' : 'good');
+      setBox(3, `${subs} shard${subs === 1 ? '' : 's'}`, subs === 1 ? 'one read, nothing to add up' : 'in parallel, then adds the partial counts', subs > 8 ? 'mid' : 'good');
+      setBox(4, `${formatThousands(atRisk)}`, flush === 0 ? 'no buffer: nothing waits in memory, the count is as fresh as the store' : `increments, and the count may lag by up to ${formatThousands(flush)} ms`, atRisk > hot / 2 ? 'mid' : 'good');
+      q('[data-verdict]').textContent = load > PERCENT
+        ? 'One shard cannot take this. Either spread the key over more sub-counters or cut the number of writes with a buffer.'
+        : flush > 0
+          ? 'The buffer turns many increments into a few writes. The cost is freshness and a bounded loss if a server crashes.'
+          : 'The shards cope, but only because the key is split. Reads of the total now touch every sub-counter.';
+    }
+    root.addEventListener('input', draw);
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
