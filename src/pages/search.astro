@@ -1,34 +1,13 @@
 ---
-import { getCollection } from 'astro:content';
 import Layout from '../layouts/Layout.astro';
 import PageHead from '../components/PageHead.astro';
 import { url } from '../lib';
-import { areaLabel } from '../data/areas';
 import { aliasGroups } from '../data/searchAliases';
+import { buildHits } from '../data/searchHits';
 
 // One list of everything on the site, filtered in the browser. Quiz questions are searchable too, so a half-remembered
 // idea ("what happens when the cache expires for everyone at once") still finds its concept.
-const concepts = await getCollection('concepts');
-const patterns = await getCollection('patterns');
-const studies = await getCollection('studies');
-// Each page's searchable text is kept in named sections, so a result can say where the words were found.
-interface Hit { href: string; key: string; kind: string; name: string; intent: string; where: string; level: string; sections: [string, string][] }
-const hits: Hit[] = [
-  ...concepts.map((c) => ({
-    href: url(`concepts/${c.id}/`), key: `concepts/${c.id}`, kind: 'concept', name: c.data.name, intent: c.data.intent, where: areaLabel(c.data.area), level: c.data.difficulty,
-    sections: [['the scenario', c.data.scenario], ['the problem', c.data.problem], ['how it works', c.data.howItWorks.map((h) => h.title).join(' ')], ['common pitfalls', c.data.pitfalls.join(' ')], ['when to use it', c.data.whenToUse.join(' ')], ['a quiz question', (c.data.quiz ?? []).map((q) => q.question).join(' ')]],
-  })),
-  ...patterns.map((p) => ({
-    href: url(`patterns/${p.id}/`), key: `patterns/${p.id}`, kind: 'pattern', name: p.data.name, intent: p.data.intent, where: `${p.data.category} pattern`, level: p.data.difficulty,
-    sections: [['the scenario', p.data.scenario], ['the problem', p.data.problem], ['common pitfalls', p.data.pitfalls.join(' ')], ['when to use it', p.data.whenToUse.join(' ')], ['', 'design pattern']],
-  })),
-  ...studies.map((s) => ({
-    href: url(`case-studies/${s.id}/`), key: `studies/${s.id}`, kind: 'study', name: s.data.name, intent: s.data.intent, where: 'Case study', level: s.data.difficulty,
-    sections: [['the interview prompt', s.data.prompt], ['the design steps', s.data.steps.map((x) => x.title).join(' ')]],
-  })),
-].sort((a, b) => a.name.localeCompare(b.name));
-// Section texts go to the browser once, in one block, instead of being repeated on every list item.
-const sectionData = JSON.stringify(Object.fromEntries(hits.map((h) => [h.key, h.sections]))).replace(/</g, '\\u003c');
+const hits = await buildHits();
 const kindLabel: Record<string, string> = { concept: 'Concept', pattern: 'Pattern', study: 'Case study' };
 const tries = ['cache stampede', 'exactly once', 'slow database', 'login', 'duplicate messages'];
 const kinds = [['all', 'Everything'], ['concept', 'Concepts'], ['pattern', 'Patterns'], ['study', 'Case studies']] as const;
@@ -36,7 +15,7 @@ const kinds = [['all', 'Everything'], ['concept', 'Concepts'], ['pattern', 'Patt
 <Layout title="Search | System Design Academy" description="Search every concept, design pattern and case study on the site at once.">
   <PageHead eyebrow={`Search · ${hits.length} pages`} title="Find any idea on the site" lede='Looks through every concept, pattern and case study, quiz questions included. Everyday words work too.' />
 
-  <form class="toolbar" role="search" data-filters onsubmit="return false">
+  <form class="toolbar" role="search" data-filters data-src={url('search-sections.json')} onsubmit="return false">
     <div class="field">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
       <label class="sr" for="q">Search the whole site</label>
@@ -67,7 +46,6 @@ const kinds = [['all', 'Everything'], ['concept', 'Concepts'], ['pattern', 'Patt
     ))}
   </ul>
   <p class="empty" data-empty hidden>Nothing matches. Try fewer or simpler words, or one of the ideas above.</p>
-  <script type="application/json" id="search-sections" set:html={sectionData}></script>
   <script type="application/json" id="search-aliases" set:html={JSON.stringify(aliasGroups)}></script>
 </Layout>
 <script>
@@ -84,9 +62,19 @@ const kinds = [['all', 'Everything'], ['concept', 'Concepts'], ['pattern', 'Patt
   const state = { q: params.get('q') ?? '', kind: params.get('type') ?? 'all' };
   input.value = state.q;
 
-  const sections: Record<string, [string, string][]> = JSON.parse(document.getElementById('search-sections')!.textContent!);
   const aliasGroups: string[][] = JSON.parse(document.getElementById('search-aliases')!.textContent!);
-  const lowered = new Map(items.map((el) => [el, (sections[el.dataset.key!] ?? []).map(([label, text]) => ({ label, text, low: text.toLowerCase() }))]));
+  // The text under each page's title is a separate file (it grows with every page added). It is fetched when the reader first searches;
+  // until it arrives, titles, summaries and areas are already searched.
+  interface Section { label: string; text: string; low: string }
+  let lowered = new Map<HTMLElement, Section[]>(items.map((el) => [el, []]));
+  let loading: Promise<void> | undefined;
+  function loadSections() {
+    loading ??= fetch(root.dataset.src!)
+      .then((r) => r.json() as Promise<Record<string, [string, string][]>>)
+      .then((data) => { lowered = new Map(items.map((el) => [el, (data[el.dataset.key!] ?? []).map(([label, text]) => ({ label, text, low: text.toLowerCase() }))])); apply(); })
+      .catch(() => { loading = undefined; });
+    return loading;
+  }
 
   // "queues" and "queue" should find each other, and "caching" should find "cache".
   const MIN_STEM = 4; // words shorter than this are left alone
@@ -149,6 +137,7 @@ const kinds = [['all', 'Everything'], ['concept', 'Concepts'], ['pattern', 'Patt
   }
 
   function apply() {
+    if (state.q) void loadSections();
     const words = state.q.toLowerCase().split(/\s+/).filter(Boolean).map(alternatives);
     const scored = alphabetical.map((el) => ({ el, f: words.length ? score(el, words) : { score: 1 } as Found }));
     const visible = scored.filter(({ el, f }) => f.score > 0 && (state.kind === 'all' || el.dataset.kind === state.kind));
