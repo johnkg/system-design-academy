@@ -1,9 +1,10 @@
 {
   "name": "Design an Incremental Build System for a Monorepo",
+  "factChecked": "2026-12-06",
   "difficulty": "intermediate",
   "intent": "Model every build target as a node in a dependency graph, so one engine can order the work, report a cycle in plain words, schedule it in parallel by critical path, skip anything whose inputs have the same content hash, share results through a remote cache, and survive flaky and nondeterministic steps at a graph of hundreds of thousands of targets.",
   "codeTitle": "a topological order, a cycle report, a priority-queue scheduler on the critical path, a content-hash cache with incremental rebuilds, a shared remote cache, and a nondeterministic step",
-  "finalIntro": "One build after a developer edits a database library: the planner loads the graph, finds the four targets that depend on the change, checks their cache keys locally and remotely, schedules them by longest remaining chain, checks the outputs, and uploads the results.",
+  "finalIntro": "One build after a developer edits a database library: the planner loads the graph, finds the four targets the change can reach (the library and the three that depend on it), checks their cache keys locally and remotely, schedules them by longest remaining chain, checks the outputs, and uploads the results.",
   "related": [
     "ci-cd-system",
     "package-registry",
@@ -24,7 +25,7 @@
   ],
   "nonFunctional": [
     "Planning a build that has nothing to do finishes in seconds, even though the whole graph has hundreds of thousands of targets",
-    "A cache hit is always correct: it is used only when every declared input has the same content hash",
+    "A cache hit is correct as long as the declarations are complete: it is used only when every declared input has the same content hash",
     "A broken or unreachable remote cache slows a build down but never makes it fail or return wrong output",
     "The graph and the plan need memory that fits in one machine, and loading only what a build needs keeps it small",
     "A failed or flaky action is never stored as a good result",
@@ -222,7 +223,7 @@
     {
       "title": "Order the targets, and report a cycle in plain words",
       "problem": "A target can build only after everything it depends on. If the declarations contain a cycle (A needs B, B needs C, C needs A), no order exists. A naive loop that keeps looking for something ready simply hangs, and an error that says only that the graph has a cycle sends the author hunting through thousands of targets.",
-      "fix": "The planner computes a topological order with Kahn's algorithm: count each target's unfinished dependencies, release a target when its count reaches zero, and subtract one from each target that waits on it. This costs time proportional to targets plus edges. If the queue empties before every target is placed, the leftovers are on a cycle or behind one. Starting from any leftover and following dependencies that are also leftovers must repeat a name, and the names from the first repeat onward are one cycle, printed as app -> core -> codec -> app. The build stops before any action runs. Ties are broken by name so the order is the same on every run.",
+      "fix": "The planner computes a topological order with Kahn's algorithm: count each target's unfinished dependencies, release a target when its count reaches zero, and subtract one from each target that waits on it. This costs time proportional to targets plus edges (with a heap for the name tie-break, a log factor more). If the queue empties before every target is placed, the leftovers are on a cycle or behind one. Starting from any leftover and following dependencies that are also leftovers must repeat a name, and the names from the first repeat onward are one cycle, printed as app -> core -> codec -> app. The build stops before any action runs. Ties are broken by name so the order is the same on every run.",
       "tradeoff": "The report shows one cycle, not all of them, so after the author fixes it a second cycle may appear. Targets that sit behind the cycle are also left over, so the error must print the cycle itself and not the whole leftover set. A presubmit check that loads the graph catches the cycle before it is merged.",
       "concepts": [
         {
@@ -237,7 +238,7 @@
       "title": "Schedule in parallel, longest remaining chain first",
       "problem": "Total work spread over many workers is only part of the story. A chain of targets that each need the one before cannot be sped up by adding machines, so the build can never finish sooner than its longest chain, the critical path. Starting short, independent targets first while the long chain waits for a free worker stretches the build.",
       "fix": "The scheduler keeps a priority queue of ready targets (all dependencies finished). The priority of a target is the length of the longest chain of work from it to the end of the build, computed once in reverse topological order as its own time plus the largest value among the targets that depend on it. A free worker takes the ready target with the largest value. When a target finishes, the scheduler lowers the waiting count of its dependents and pushes those that reach zero. Wall time can never be lower than the larger of total work divided by workers and the critical path.",
-      "tradeoff": "Longest chain first is a good rule of thumb, not an optimal one: in the code sample it finishes in 26 s against 29 s for alphabetical order, and with other durations it can lose. Target durations are guesses from earlier builds, and a wrong guess only costs speed, never correctness. More workers beyond the point where work divided by workers drops under the critical path buy nothing.",
+      "tradeoff": "Longest chain first is a good rule of thumb, not an optimal one: in the code sample it finishes in 26 s against 29 s for alphabetical order, and with other durations (on small random graphs it sometimes finishes later than the best order) it can lose. Target durations are guesses from earlier builds, and a wrong guess only costs speed, never correctness. Once work divided by workers drops under the critical path, the lower bound stops falling, so more workers cannot beat it; in practice they stop helping sooner if the graph is not wide enough to keep them busy.",
       "concepts": [
         {
           "slug": "heaps-and-priority-queues"
@@ -253,7 +254,7 @@
     {
       "title": "Cache by content hash, and rebuild only what a change reaches",
       "problem": "File timestamps change when a file is touched or copied without changing, and can miss a change after a clock mistake. Rebuilding everything because of that, or skipping a target that did change, are both bad. What the build needs is a key that says exactly what an action depends on.",
-      "fix": "The cache key of an action is a hash of its command, the content hashes of its declared source files and the output hashes of the targets it depends on. If the key is in the action cache, the stored output is used and the action does not run. If not, the action runs and its output is stored under the key. An edit therefore changes the key of the edited target, then of everything that depends on it, because their keys include the changed output hash, and of nothing else. The set that rebuilds is exactly the set reachable from the changed targets by following dependents, which the change detector can also compute directly from the version-control diff, so the planner does not even have to hash the untouched part of the tree.",
+      "fix": "The cache key of an action is a hash of its command, the content hashes of its declared source files and the output hashes of the targets it depends on. If the key is in the action cache, the stored output is used and the action does not run. If not, the action runs and its output is stored under the key. An edit therefore changes the key of the edited target. If its output bytes change, the keys of the targets that depend on it change too, because their keys include that output hash, and so on down the chain, and no other key changes. The set that can rebuild is the set reachable from the changed targets by following dependents. It is an upper bound: if a rebuilt target produces the same output hash as before (a comment edit, say), its dependents still hit the cache, which is called early cutoff. The change detector can also compute directly from the version-control diff, so the planner does not even have to hash the untouched part of the tree. In the code sample every rebuilt output differs, so the reachable set and the rebuilt set are the same.",
       "tradeoff": "Hashing is not free: reading and hashing every source file on every build is slow for a large tree, so the build remembers a hash by file identity and only rehashes files the version-control diff or a file watcher marks as changed. A cache is correct only if the declared inputs are the real inputs, and if an action reads something it did not declare, a hit serves stale output.",
       "concepts": [
         {
@@ -273,7 +274,7 @@
     {
       "title": "Share results through a remote cache",
       "problem": "A thousand developers and the CI machines build the same code. With only local caches, each one rebuilds what the others already built, and a fresh CI machine starts with nothing.",
-      "fix": "Add a remote cache that maps an action key to its output hash and to the stored output (an artifact store keyed by content hash). Before running an action, a worker asks the local cache, then the remote cache. A hit downloads the output, a miss runs the action and uploads the result. In the code sample a second machine with no local state builds nothing for inputs already built. Developer machines only read the shared cache, and trusted CI builders write to it, so one bad or tampered result cannot be planted by anyone. If the remote cache is slow or down, the lookup times out and counts as a miss.",
+      "fix": "Add a remote cache that maps an action key to its output hash and to the stored output (an artifact store keyed by content hash). Before running an action, a worker asks the local cache, then the remote cache. A hit downloads the output, a miss runs the action and uploads the result. In the code sample a second machine with no local state builds nothing for inputs already built. Developer machines only read the shared cache, and trusted CI builders write to it, so an untrusted machine cannot plant a bad result. If the remote cache is slow or down, the lookup times out and counts as a miss.",
       "tradeoff": "A remote hit costs a network round trip and a download, which can be slower than rebuilding a tiny target, so very small actions may be better left to the local cache. Storage grows with every distinct key, so entries need an age or size limit, and outputs that many keys share are stored once by content hash.",
       "concepts": [
         {
@@ -341,7 +342,7 @@
     },
     {
       "scenario": "A code generator writes the build time into its output, and its cache entry is evicted",
-      "impact": "The generator is rebuilt with different bytes, so the key of each of the 400 targets that depend on it changes and all of them miss, even though no source changed. The shared cache stops helping and the next build takes hours.",
+      "impact": "The generator is rebuilt with different bytes, so the key of each of the 400 targets that depend on it changes and all of them miss, even though no source changed. The shared cache stops helping for them and the build does far more work than the change needs.",
       "answer": "Sandbox with a fixed clock so the generator gives the same bytes, and double-build a sample of actions in CI to flag any whose output hashes differ. Until it is fixed, the flagged target is reported to its owner with the number of targets it invalidates, which makes the cost visible. The code sample shows the effect: one step that is not reproducible rebuilds 5 targets after an eviction, a reproducible one rebuilds 1.",
       "concepts": [
         {
