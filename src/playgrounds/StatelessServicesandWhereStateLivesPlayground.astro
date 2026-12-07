@@ -1,0 +1,85 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A toy web tier of 4 instances and 16 users. Pick sticky or stateless routing, a number of heavy users and an event, and see sessions lost, requests failed, the load on each live instance and the skew. Toy numbers, not measurements.">
+  <ol class="how">
+    <li>Choose <b>Sticky</b>, <b>0</b> heavy users and <b>No event</b>: the loads are <b>4.000, 3.000, 4.000, 5.000</b> and the skew is <b>1.250</b>. Set heavy users to <b>4</b>: <b>13.000, 3.000, 13.000, 23.000</b>, skew <b>1.769</b>, latency <b>5</b> ms.</li>
+    <li>Still sticky with <b>4</b> heavy users, pick <b>Crash instance 0</b>: <b>4</b> sessions lost, <b>2</b> requests failed, loads <b>16.000, 13.000, 23.000</b>. Pick <b>Scale in 4 to 3</b>: <b>5</b> sessions lost, <b>2</b> failed, loads <b>36.000, 3.000, 13.000</b>, skew <b>2.077</b>. Pick <b>Scale in with draining</b>: <b>0</b> failed but still <b>5</b> sessions lost.</li>
+    <li>Switch to <b>Stateless</b>: the load is <b>13.000</b> on each of 4 instances, skew <b>1.000</b>, latency <b>6</b> ms. Crash or scale-in loses <b>0</b> sessions and the load becomes <b>17.333</b> on each of 3 instances.</li>
+    <li>With <b>Stateless</b>, pick <b>Shared store down</b>: <b>52</b> requests fail. Switch back to <b>Sticky</b>: <b>0</b> fail, because it does not use the store.</li>
+  </ol>
+  <div class="pg stl" data-stl>
+    <div class="pg-row">
+      <label>Routing <select class="pg-in" data-mode>
+        <option value="sticky" selected>Sticky (state in instance memory)</option>
+        <option value="stateless">Stateless (state in a shared store)</option>
+      </select></label>
+      <label>Heavy users <select class="pg-in" data-heavy>
+        <option value="0">0</option>
+        <option value="4" selected>4</option>
+      </select></label>
+      <label>Event <select class="pg-in" data-event>
+        <option value="none" selected>No event</option>
+        <option value="crash0">Crash instance 0</option>
+        <option value="scalein">Scale in 4 to 3</option>
+        <option value="scalein-drain">Scale in with draining</option>
+        <option value="storedown">Shared store down</option>
+      </select></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Sessions lost (of 16)</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Requests failed (of the total)</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Load per live instance (requests)</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Load skew (busiest over mean)</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+      <div class="pg-box" data-b5><h3>Latency per request (ms)</h3><span class="pg-mono" data-o5></span><span class="pg-note" data-n5></span></div>
+    </div>
+    <p class="pg-note">Assumptions: 4 instances and 16 users; heavy users (ids 0 to 3) send 10 requests each and the others 1, so the total is 16 or 52. Sticky users are pinned by a fixed hash and a user of a removed instance moves to the next live instance; stateless requests are spread evenly. A user of a removed sticky instance loses its in-memory session. 2 requests are in flight on an instance when it is stopped without draining. The app takes 5 ms and the store hop adds 1 ms. Made-up numbers, not measurements.</p>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query } from '../playground';
+  const INSTANCES = 4, USERS = 16;
+  const home = (u: number) => (u * 3 + Math.floor(u / 3) * 2) % INSTANCES;
+
+  document.querySelectorAll<HTMLElement>('[data-stl]').forEach((root) => {
+    const q = query(root);
+    const box = (n: number, good: boolean) => q<HTMLElement>(`[data-b${n}]`).style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+    const set = (n: number, out: string, note: string) => { q(`[data-o${n}]`).textContent = out; q(`[data-n${n}]`).textContent = note; };
+    function draw() {
+      const mode = q<HTMLSelectElement>('[data-mode]').value;
+      const heavy = Number(q<HTMLSelectElement>('[data-heavy]').value);
+      const event = q<HTMLSelectElement>('[data-event]').value;
+      const weight = (u: number) => (u < heavy ? 10 : 1);
+      let total = 0;
+      for (let u = 0; u < USERS; u++) total += weight(u);
+      const removed = event === 'crash0' ? 0 : event.startsWith('scalein') ? INSTANCES - 1 : -1;
+      const live: number[] = [];
+      for (let i = 0; i < INSTANCES; i++) if (i !== removed) live.push(i);
+      const load = new Array(INSTANCES).fill(0);
+      let lost = 0;
+      for (let u = 0; u < USERS; u++) {
+        let target = home(u);
+        if (target === removed) {
+          if (mode === 'sticky') lost += 1;
+          while (!live.includes(target)) target = (target + 1) % INSTANCES;
+        }
+        if (mode === 'sticky') load[target] += weight(u);
+      }
+      if (mode === 'stateless') for (const i of live) load[i] = total / live.length;
+      const shown: number[] = live.map((i) => load[i]);
+      const mean = total / live.length;
+      const failed = (event === 'crash0' || event === 'scalein' ? 2 : 0) + (event === 'storedown' && mode === 'stateless' ? total : 0);
+      const skew = Math.max(...shown) / mean;
+      set(1, String(lost), mode === 'sticky' ? 'sessions held only in a removed instance are gone' : 'sessions live in the shared store, not in an instance');
+      box(1, lost === 0);
+      set(2, `${failed} of ${total}`, event === 'storedown' ? 'the stateless version depends on the store' : event === 'scalein-drain' ? 'draining finished the in-flight requests' : failed ? 'in-flight requests dropped by the stop' : 'none');
+      box(2, failed === 0);
+      set(3, shown.map((x) => x.toFixed(3)).join(', '), `${live.length} live instances, total ${total}`);
+      set(4, skew.toFixed(3), mode === 'sticky' ? 'load follows the pinned users' : 'requests are spread evenly');
+      box(4, skew < 1.5);
+      set(5, String(5 + (mode === 'stateless' ? 1 : 0)), mode === 'stateless' ? '5 ms app plus 1 ms store hop' : '5 ms app, state is local');
+    }
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>

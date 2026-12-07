@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-20',
+    title: 'Architecture, six more concepts',
+    items: [
+      { text: 'Six more architecture concepts: API-first and contract-driven design, Conway\'s law and team boundaries, stateless services and where state lives, failure domains and dependency tiers, scalability limits and coordination costs, and event storming for finding boundaries. Each has a simulation and code in JavaScript, Python and C#.', href: 'concepts/event-storming-and-finding-boundaries/' },
+      { text: 'A new path, Boundaries, contracts and limits, takes them in order.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-19',
     title: 'Architecture, six more concepts',
     items: [
