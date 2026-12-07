@@ -3,6 +3,15 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-17',
+    title: 'Two capstone designs, and a steadier Review page',
+    items: [
+      { text: 'Design an Incremental Build System puts topological order, cycle detection, a priority queue and reachability to work on a build graph, and closes the Graphs, searching and ordering path.', href: 'case-studies/incremental-build-system/' },
+      { text: 'Design an Account Takeover Defence Platform covers rate limits, breached-password checks, risk-based step-up, session revocation and recovery abuse, and closes the How attacks work path.', href: 'case-studies/account-takeover-defence-platform/' },
+      { text: 'The Review page no longer jumps while its questions load.', href: 'review/' },
+    ],
+  },
+  {
     date: '2026-12-16',
     title: 'AI depth, round six: agents that act, and keeping them safe',
     items: [

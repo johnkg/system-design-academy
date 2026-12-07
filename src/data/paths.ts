@@ -180,8 +180,8 @@ export const paths: LearningPath[] = [
     id: 'graphs-and-search',
     title: 'Graphs, searching and ordering',
     audience: 'Writing code',
-    blurb: 'From binary search and heaps to graph traversal, shortest paths, dependency order and connectivity, with operation counts for each.',
-    steps: [c('binary-search-and-its-traps'), c('heaps-and-priority-queues'), c('graph-traversal-bfs-and-dfs'), c('shortest-paths-dijkstra-and-friends'), c('topological-sort-and-dependency-ordering'), c('union-find-and-connected-components'), c('tries-and-prefix-trees'), c('balanced-trees-and-why-they-balance')],
+    blurb: 'From binary search and heaps to graph traversal, shortest paths, dependency order and connectivity, with operation counts for each. Ends with a build system that puts them to work.',
+    steps: [c('binary-search-and-its-traps'), c('heaps-and-priority-queues'), c('graph-traversal-bfs-and-dfs'), c('shortest-paths-dijkstra-and-friends'), c('topological-sort-and-dependency-ordering'), c('union-find-and-connected-components'), c('tries-and-prefix-trees'), c('balanced-trees-and-why-they-balance'), s('incremental-build-system')],
   },
   {
     id: 'problem-solving-patterns',
@@ -195,7 +195,7 @@ export const paths: LearningPath[] = [
     title: 'How attacks work and what stops them',
     audience: 'Everyone shipping to users',
     blurb: 'Model the threats, then walk through the common ones (forged server requests, stolen passwords, reading the records of other users, injected script) and the logging that lets you respond.',
-    steps: [c('threat-modeling-and-attack-surface'), c('ssrf-and-server-side-request-risks'), c('credential-stuffing-and-multi-factor-authentication'), c('idor-and-broken-object-level-authorization'), c('content-security-policy-and-browser-hardening'), c('hashing-signatures-and-hmac'), c('zero-trust-and-network-segmentation'), c('security-logging-and-incident-response')],
+    steps: [c('threat-modeling-and-attack-surface'), c('ssrf-and-server-side-request-risks'), c('credential-stuffing-and-multi-factor-authentication'), c('idor-and-broken-object-level-authorization'), c('content-security-policy-and-browser-hardening'), c('hashing-signatures-and-hmac'), c('zero-trust-and-network-segmentation'), c('security-logging-and-incident-response'), s('account-takeover-defence-platform')],
   },
   {
     id: 'network-troubleshooting',

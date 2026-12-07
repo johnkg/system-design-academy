@@ -1,0 +1,529 @@
+{
+  "name": "Design an Incremental Build System for a Monorepo",
+  "factChecked": "2026-12-06",
+  "difficulty": "intermediate",
+  "intent": "Model every build target as a node in a dependency graph, so one engine can order the work, report a cycle in plain words, schedule it in parallel by critical path, skip anything whose inputs have the same content hash, share results through a remote cache, and survive flaky and nondeterministic steps at a graph of hundreds of thousands of targets.",
+  "codeTitle": "a topological order, a cycle report, a priority-queue scheduler on the critical path, a content-hash cache with incremental rebuilds, a shared remote cache, and a nondeterministic step",
+  "finalIntro": "One build after a developer edits a database library: the planner loads the graph, finds the four targets the change can reach (the library and the three that depend on it), checks their cache keys locally and remotely, schedules them by longest remaining chain, checks the outputs, and uploads the results.",
+  "related": [
+    "ci-cd-system",
+    "package-registry",
+    "job-scheduler",
+    "workflow-engine",
+    "preview-environments-platform",
+    "distributed-cache"
+  ],
+  "prompt": "Design the build system for a monorepo with about 200,000 build targets (libraries, binaries, tests, generated code) and about 1,000 developers. There are about 2,000 builds a day (developer builds and CI runs together), and a typical change touches a few source files. A full build takes hours, so nobody can afford one per commit. A build must run each target after the targets it depends on, say clearly when the declared dependencies contain a cycle, use many machines in parallel, rebuild only what a change can affect, reuse results that someone else has already built, and keep working when a step is flaky or does not produce the same bytes twice.",
+  "functional": [
+    "Read target declarations (name, sources, direct dependencies, a command) into one dependency graph",
+    "Produce a valid build order, and when the graph has a cycle, refuse to build and print one cycle as a list of target names",
+    "Run independent targets in parallel on a pool of workers, starting first the ones that sit on the longest chain of remaining work",
+    "Give every action a cache key made from the content hashes of its declared inputs and the output hashes of its dependencies, and skip an action whose key is already in the cache",
+    "After an edit, rebuild only the targets reachable from the changed files through the dependency edges",
+    "Share results through a remote cache that other developers and CI machines can read, with writes limited to trusted builders",
+    "Detect actions that give different output for the same inputs, retry flaky actions a limited number of times, and report both"
+  ],
+  "nonFunctional": [
+    "Planning a build that has nothing to do finishes in seconds, even though the whole graph has hundreds of thousands of targets",
+    "A cache hit is correct as long as the declarations are complete: it is used only when every declared input has the same content hash",
+    "A broken or unreachable remote cache slows a build down but never makes it fail or return wrong output",
+    "The graph and the plan need memory that fits in one machine, and loading only what a build needs keeps it small",
+    "A failed or flaky action is never stored as a good result",
+    "The cycle error names the targets on the cycle, so that the author can fix it without reading the whole graph"
+  ],
+  "firstAttempt": {
+    "text": "A shell script lists every library in a fixed order and builds them one after another. Developers keep the order right by hand, and run a clean build whenever something looks wrong. Timestamps on files decide whether a step is skipped.",
+    "limits": [
+      "The hand-kept order breaks when a dependency is added, and nothing checks it: a library can build before one it needs, or a cycle can sit unnoticed until a build hangs",
+      "One step at a time uses one machine while the rest sit idle, so wall time equals total work",
+      "Timestamps change when a file is touched, checked out or copied, so unchanged code is rebuilt and, on a clock mistake, changed code can be skipped",
+      "Every developer and every CI run builds the same things again, because nothing is shared",
+      "A clean build is the only safe answer to a doubt, and at this size a clean build takes hours"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "dev",
+      "label": "Developer or CI run",
+      "kind": "client",
+      "x": 12,
+      "y": 88,
+      "at": 0
+    },
+    {
+      "id": "script",
+      "label": "One script, fixed order, timestamps",
+      "kind": "compute",
+      "x": 37,
+      "y": 88,
+      "at": 0,
+      "until": 1
+    },
+    {
+      "id": "loader",
+      "label": "Target file loader",
+      "kind": "compute",
+      "x": 12,
+      "y": 63,
+      "at": 1
+    },
+    {
+      "id": "graph",
+      "label": "Build graph (targets and edges)",
+      "kind": "data",
+      "x": 37,
+      "y": 63,
+      "at": 1
+    },
+    {
+      "id": "planner",
+      "label": "Planner: order and cycle check",
+      "kind": "compute",
+      "x": 62,
+      "y": 63,
+      "at": 2
+    },
+    {
+      "id": "scheduler",
+      "label": "Scheduler (priority queue)",
+      "kind": "compute",
+      "x": 37,
+      "y": 37,
+      "at": 3
+    },
+    {
+      "id": "workers",
+      "label": "Build workers",
+      "kind": "compute",
+      "x": 62,
+      "y": 37,
+      "at": 3
+    },
+    {
+      "id": "cache",
+      "label": "Action cache (content hashes)",
+      "kind": "data",
+      "x": 12,
+      "y": 37,
+      "at": 4
+    },
+    {
+      "id": "remote",
+      "label": "Remote cache and artifact store",
+      "kind": "data",
+      "x": 87,
+      "y": 37,
+      "at": 5
+    },
+    {
+      "id": "checker",
+      "label": "Determinism checker and retries",
+      "kind": "compute",
+      "x": 87,
+      "y": 63,
+      "at": 6
+    },
+    {
+      "id": "scope",
+      "label": "Change detector (reachability)",
+      "kind": "compute",
+      "x": 62,
+      "y": 12,
+      "at": 7
+    }
+  ],
+  "edges": [
+    {
+      "from": "dev",
+      "to": "script",
+      "at": 0,
+      "until": 1
+    },
+    {
+      "from": "dev",
+      "to": "loader",
+      "at": 1
+    },
+    {
+      "from": "loader",
+      "to": "graph",
+      "at": 1
+    },
+    {
+      "from": "graph",
+      "to": "planner",
+      "at": 2
+    },
+    {
+      "from": "planner",
+      "to": "scheduler",
+      "at": 3
+    },
+    {
+      "from": "scheduler",
+      "to": "workers",
+      "at": 3
+    },
+    {
+      "from": "scheduler",
+      "to": "cache",
+      "at": 4
+    },
+    {
+      "from": "workers",
+      "to": "cache",
+      "at": 4
+    },
+    {
+      "from": "cache",
+      "to": "remote",
+      "at": 5
+    },
+    {
+      "from": "workers",
+      "to": "remote",
+      "at": 5
+    },
+    {
+      "from": "workers",
+      "to": "checker",
+      "at": 6
+    },
+    {
+      "from": "checker",
+      "to": "cache",
+      "at": 6
+    },
+    {
+      "from": "scope",
+      "to": "graph",
+      "at": 7
+    },
+    {
+      "from": "scope",
+      "to": "scheduler",
+      "at": 7
+    }
+  ],
+  "steps": [
+    {
+      "title": "Declare targets, and load them into a dependency graph",
+      "problem": "A fixed order in a script is a list that people maintain by hand. It says nothing about why one library comes before another, so it cannot be checked, cannot be run in parallel safely, and cannot answer what a change affects.",
+      "fix": "Every target declares its name, its source files, its direct dependencies and the command that builds it. A loader reads these files into a graph: targets are nodes and each dependency is an edge. The graph is the single source of truth. The order, the parallelism, the cache keys and the question of what a change affects are all computed from it, and none is written by hand. Declared dependencies must be complete, which the later steps enforce by building each action with only its declared inputs visible.",
+      "tradeoff": "Declaring dependencies is work for every team and a missed one is a bug that can be hard to see, so the build must check declarations (a sandbox that hides undeclared files) instead of trusting them. The graph must also be kept in memory, which matters at 200,000 targets.",
+      "concepts": [
+        {
+          "slug": "graph-traversal-bfs-and-dfs"
+        },
+        {
+          "slug": "hash-tables-and-worst-case"
+        }
+      ]
+    },
+    {
+      "title": "Order the targets, and report a cycle in plain words",
+      "problem": "A target can build only after everything it depends on. If the declarations contain a cycle (A needs B, B needs C, C needs A), no order exists. A naive loop that keeps looking for something ready simply hangs, and an error that says only that the graph has a cycle sends the author hunting through thousands of targets.",
+      "fix": "The planner computes a topological order with Kahn's algorithm: count each target's unfinished dependencies, release a target when its count reaches zero, and subtract one from each target that waits on it. This costs time proportional to targets plus edges (with a heap for the name tie-break, a log factor more). If the queue empties before every target is placed, the leftovers are on a cycle or behind one. Starting from any leftover and following dependencies that are also leftovers must repeat a name, and the names from the first repeat onward are one cycle, printed as app -> core -> codec -> app. The build stops before any action runs. Ties are broken by name so the order is the same on every run.",
+      "tradeoff": "The report shows one cycle, not all of them, so after the author fixes it a second cycle may appear. Targets that sit behind the cycle are also left over, so the error must print the cycle itself and not the whole leftover set. A presubmit check that loads the graph catches the cycle before it is merged.",
+      "concepts": [
+        {
+          "slug": "topological-sort-and-dependency-ordering"
+        },
+        {
+          "slug": "graph-traversal-bfs-and-dfs"
+        }
+      ]
+    },
+    {
+      "title": "Schedule in parallel, longest remaining chain first",
+      "problem": "Total work spread over many workers is only part of the story. A chain of targets that each need the one before cannot be sped up by adding machines, so the build can never finish sooner than its longest chain, the critical path. Starting short, independent targets first while the long chain waits for a free worker stretches the build.",
+      "fix": "The scheduler keeps a priority queue of ready targets (all dependencies finished). The priority of a target is the length of the longest chain of work from it to the end of the build, computed once in reverse topological order as its own time plus the largest value among the targets that depend on it. A free worker takes the ready target with the largest value. When a target finishes, the scheduler lowers the waiting count of its dependents and pushes those that reach zero. Wall time can never be lower than the larger of total work divided by workers and the critical path.",
+      "tradeoff": "Longest chain first is a good rule of thumb, not an optimal one: in the code sample it finishes in 26 s against 29 s for alphabetical order, and with other durations (on small random graphs it sometimes finishes later than the best order) it can lose. Target durations are guesses from earlier builds, and a wrong guess only costs speed, never correctness. Once work divided by workers drops under the critical path, the lower bound stops falling, so more workers cannot beat it; in practice they stop helping sooner if the graph is not wide enough to keep them busy.",
+      "concepts": [
+        {
+          "slug": "heaps-and-priority-queues"
+        },
+        {
+          "slug": "shortest-paths-dijkstra-and-friends"
+        },
+        {
+          "slug": "queueing-theory-and-littles-law"
+        }
+      ]
+    },
+    {
+      "title": "Cache by content hash, and rebuild only what a change reaches",
+      "problem": "File timestamps change when a file is touched or copied without changing, and can miss a change after a clock mistake. Rebuilding everything because of that, or skipping a target that did change, are both bad. What the build needs is a key that says exactly what an action depends on.",
+      "fix": "The cache key of an action is a hash of its command, the content hashes of its declared source files and the output hashes of the targets it depends on. If the key is in the action cache, the stored output is used and the action does not run. If not, the action runs and its output is stored under the key. An edit therefore changes the key of the edited target. If its output bytes change, the keys of the targets that depend on it change too, because their keys include that output hash, and so on down the chain, and no other key changes. The set that can rebuild is the set reachable from the changed targets by following dependents. It is an upper bound: if a rebuilt target produces the same output hash as before (a comment edit, say), its dependents still hit the cache, which is called early cutoff. The change detector can also compute directly from the version-control diff, so the planner does not even have to hash the untouched part of the tree. In the code sample every rebuilt output differs, so the reachable set and the rebuilt set are the same.",
+      "tradeoff": "Hashing is not free: reading and hashing every source file on every build is slow for a large tree, so the build remembers a hash by file identity and only rehashes files the version-control diff or a file watcher marks as changed. A cache is correct only if the declared inputs are the real inputs, and if an action reads something it did not declare, a hit serves stale output.",
+      "concepts": [
+        {
+          "slug": "caching"
+        },
+        {
+          "slug": "hashing-signatures-and-hmac"
+        },
+        {
+          "slug": "idempotency"
+        },
+        {
+          "slug": "graph-traversal-bfs-and-dfs"
+        }
+      ]
+    },
+    {
+      "title": "Share results through a remote cache",
+      "problem": "A thousand developers and the CI machines build the same code. With only local caches, each one rebuilds what the others already built, and a fresh CI machine starts with nothing.",
+      "fix": "Add a remote cache that maps an action key to its output hash and to the stored output (an artifact store keyed by content hash). Before running an action, a worker asks the local cache, then the remote cache. A hit downloads the output, a miss runs the action and uploads the result. In the code sample a second machine with no local state builds nothing for inputs already built. Developer machines only read the shared cache, and trusted CI builders write to it, so an untrusted machine cannot plant a bad result. If the remote cache is slow or down, the lookup times out and counts as a miss.",
+      "tradeoff": "A remote hit costs a network round trip and a download, which can be slower than rebuilding a tiny target, so very small actions may be better left to the local cache. Storage grows with every distinct key, so entries need an age or size limit, and outputs that many keys share are stored once by content hash.",
+      "concepts": [
+        {
+          "slug": "caching"
+        },
+        {
+          "slug": "cache-eviction-stampedes-and-write-policies"
+        },
+        {
+          "slug": "merkle-trees-and-anti-entropy"
+        },
+        {
+          "slug": "consistent-hashing"
+        }
+      ]
+    },
+    {
+      "title": "Make steps deterministic, and handle the flaky ones",
+      "problem": "A step that embeds the build time, a random number or a machine path gives different bytes for the same inputs. When its cache entry is gone and it runs again, its output hash changes, so the key of every target downstream changes too, and all of them miss. A step that fails now and then makes it worse: a retry hides the flake, and a cached failure or a cached bad run spreads it.",
+      "fix": "Run each action in a sandbox that shows only its declared inputs, with a fixed clock, a fixed locale and a fixed ordering of files, so that the same inputs give the same bytes. For a sample of actions, build twice and compare the output hashes: a mismatch is reported with the target name and flagged as nondeterministic. Retry a failed action a small, fixed number of times, record every retry as a flake against the target, and never store a failed run in the cache. A target whose flake rate stays high is quarantined, so it stops blocking everyone's build until its owner fixes it.",
+      "tradeoff": "Sandboxes and the double build cost time and the sandbox can be awkward for tools that expect to read the whole machine. Retries make builds greener while the bug stays, so the flake rate must be shown to owners and not hidden. In the code sample a nondeterministic step rebuilds 5 targets after its entry is evicted, against 1 for a reproducible one.",
+      "concepts": [
+        {
+          "slug": "flaky-tests"
+        },
+        {
+          "slug": "idempotency"
+        },
+        {
+          "slug": "hashing-signatures-and-hmac"
+        }
+      ]
+    },
+    {
+      "title": "Keep the graph, and the work per build, small at monorepo scale",
+      "problem": "With 200,000 targets and about 1.2 million dependency edges, loading every build file and walking the whole graph for each build would spend more time planning than building, and the graph would take memory on every machine.",
+      "fix": "Load a target's file only when a build reaches it, and keep the parsed graph in a long-running process or a cache so the next build starts from it. For a change, use the version-control diff to find the changed files, map each to the targets that own it (a path prefix lookup), and walk dependents from there, so the work is proportional to the affected part and not to the whole graph. Group the graph into packages and check that the package-level graph stays acyclic, which is a much smaller graph to check. Shared libraries that thousands of targets use are the expensive edit: they put a large share of the graph in reach of one change, so keep them small and stable.",
+      "tradeoff": "A long-running process holds state that can go stale or grow, so it must be able to restart from the files alone. A wide shared library is cheap to depend on and costly to change, and no tool can remove that. Limits on how many targets a package may depend on keep the fan-out from growing unnoticed.",
+      "concepts": [
+        {
+          "slug": "graph-traversal-bfs-and-dfs"
+        },
+        {
+          "slug": "tries-and-prefix-trees"
+        },
+        {
+          "slug": "union-find-and-connected-components"
+        },
+        {
+          "slug": "balanced-trees-and-why-they-balance"
+        }
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "scenario": "A commit adds a dependency that closes a loop: app needs core, core needs codec, codec needs app",
+      "impact": "Without a check, the scheduler waits forever for targets that can never become ready, and the author gets a hung build and no clue where to look.",
+      "answer": "The planner finds that its queue empties with targets left over, follows the leftover dependencies until a name repeats, and stops with the cycle printed as app -> core -> codec -> app, before any action has run. A presubmit job loads the graph, so the commit is refused before it is merged. Only the cycle is printed, not every target behind it.",
+      "concepts": [
+        {
+          "slug": "topological-sort-and-dependency-ordering"
+        }
+      ]
+    },
+    {
+      "scenario": "A code generator writes the build time into its output, and its cache entry is evicted",
+      "impact": "The generator is rebuilt with different bytes, so the key of each of the 400 targets that depend on it changes and all of them miss, even though no source changed. The shared cache stops helping for them and the build does far more work than the change needs.",
+      "answer": "Sandbox with a fixed clock so the generator gives the same bytes, and double-build a sample of actions in CI to flag any whose output hashes differ. Until it is fixed, the flagged target is reported to its owner with the number of targets it invalidates, which makes the cost visible. The code sample shows the effect: one step that is not reproducible rebuilds 5 targets after an eviction, a reproducible one rebuilds 1.",
+      "concepts": [
+        {
+          "slug": "hashing-signatures-and-hmac"
+        },
+        {
+          "slug": "flaky-tests"
+        }
+      ]
+    },
+    {
+      "scenario": "A test target fails about 1 run in 10 for reasons unrelated to the change",
+      "impact": "Developers rerun the build until it is green and stop trusting red. A retry policy that is too generous hides a real intermittent bug, and a cached failure would block everyone.",
+      "answer": "Retry a failed action up to a fixed number of times, never cache a failed result, and record every retry against the target as a flake. With a 10 percent failure chance and 2 retries, about 0.1 percent of builds still fail and the step takes 1.11 attempts on average. A flake rate over a threshold quarantines the target and notifies its owner, so the problem is tracked and fixed and not hidden by retries.",
+      "concepts": [
+        {
+          "slug": "flaky-tests"
+        },
+        {
+          "slug": "idempotency"
+        }
+      ]
+    },
+    {
+      "scenario": "An action reads a configuration file that is not in its declared inputs",
+      "impact": "Someone edits that file, the action's key does not change, and the cache serves stale output. The build is green, the binary is wrong, and nobody can reproduce it from a clean checkout.",
+      "answer": "Run every action in a sandbox where only declared inputs exist, so the undeclared read fails loudly the first time it happens and not silently later. Declarations are the contract the cache relies on, so the sandbox is what makes cache hits correct and not only fast. Periodic clean builds compared with cached ones catch the cases a sandbox cannot.",
+      "concepts": [
+        {
+          "slug": "caching"
+        },
+        {
+          "slug": "hashing-signatures-and-hmac"
+        }
+      ]
+    },
+    {
+      "scenario": "The remote cache is down, or a developer machine uploads a bad output under a good key",
+      "impact": "If lookups block, every build stalls on the cache. If a bad entry is accepted, every machine that hits it gets a broken binary until the entry expires.",
+      "answer": "Give every cache call a short timeout and treat a timeout as a miss, so the build is slower but still correct. Only trusted CI builders may write, developer machines only read, and each download is checked against its content hash. An entry found to be bad is deleted by key, and the next build repopulates it.",
+      "concepts": [
+        {
+          "slug": "caching"
+        },
+        {
+          "slug": "cache-eviction-stampedes-and-write-policies"
+        }
+      ]
+    },
+    {
+      "scenario": "Loading every build file takes minutes at 200,000 targets, and a change to a shared library puts a quarter of the graph in reach",
+      "impact": "Planning dominates a one-line edit, and the build for a common library change is almost a full build.",
+      "answer": "Load build files lazily and keep the parsed graph in a long-running process so the next build reuses it. Find the changed files from the version-control diff, look up their owning targets by path prefix, and walk only the dependents. For the wide library, split it so most targets depend on a small stable part, and cap how many targets a package may depend on.",
+      "concepts": [
+        {
+          "slug": "graph-traversal-bfs-and-dfs"
+        },
+        {
+          "slug": "tries-and-prefix-trees"
+        },
+        {
+          "slug": "union-find-and-connected-components"
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "title": "How to decide that a target is up to date",
+      "options": [
+        {
+          "name": "File timestamps",
+          "pro": "Free to read and simple to explain",
+          "con": "A touched file looks changed, a copied or checked-out file can look old, and a clock mistake can skip real changes"
+        },
+        {
+          "name": "Content hashes of declared inputs",
+          "pro": "Correct under copies and checkouts, and the same key works on every machine, so results can be shared",
+          "con": "Needs complete declarations, and hashing a large tree costs time unless hashes are remembered"
+        },
+        {
+          "name": "Always rebuild, with a fast machine",
+          "pro": "No cache to get wrong",
+          "con": "The cost grows with the repository, and a full build is hours at this size"
+        }
+      ],
+      "pick": "Content hashes of declared inputs, with the version-control diff used to know which files to rehash, and a sandbox that makes the declarations true."
+    },
+    {
+      "title": "Where results are kept",
+      "options": [
+        {
+          "name": "Local cache only",
+          "pro": "No network, and no trust question",
+          "con": "Each machine rebuilds what the others already built"
+        },
+        {
+          "name": "Local plus a shared remote cache",
+          "pro": "One build serves everyone, and CI warms the cache for developers",
+          "con": "A network hop on every miss, storage to manage, and write rights to protect"
+        },
+        {
+          "name": "Remote execution as well as a remote cache",
+          "pro": "Builds can use far more machines than a laptop has",
+          "con": "Every action's inputs must be shipped and the cluster becomes a service to run"
+        }
+      ],
+      "pick": "Local cache plus a remote cache that CI writes and everyone reads. Remote execution is a later step once the declarations and determinism are in good shape."
+    },
+    {
+      "title": "Which ready target goes first",
+      "options": [
+        {
+          "name": "First in line or alphabetical",
+          "pro": "Trivial, and the order is repeatable",
+          "con": "A long chain can wait behind short targets: in the code sample 2 workers take 29 s"
+        },
+        {
+          "name": "Longest remaining chain first",
+          "pro": "Starts the critical path as early as possible: 26 s in the same sample",
+          "con": "Needs durations, which are estimates, and it is a heuristic that can lose on some graphs"
+        },
+        {
+          "name": "Shortest target first",
+          "pro": "Finishes many targets quickly",
+          "con": "Ignores the chain that decides the end time"
+        }
+      ],
+      "pick": "Longest remaining chain first, using durations from earlier builds, and measure it against plain ordering on real graphs before trusting the rule."
+    }
+  ],
+  "roles": [
+    {
+      "id": "client",
+      "label": "Developers and CI",
+      "description": "The people and machines that ask for a build."
+    },
+    {
+      "id": "compute",
+      "label": "Planning and execution",
+      "description": "The loader, planner, scheduler, workers, change detector and determinism checker."
+    },
+    {
+      "id": "data",
+      "label": "Graph and caches",
+      "description": "The build graph, the local action cache and the remote cache with its artifact store."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A build needs 200 s of work in total, its longest chain of dependent targets takes 40 s, and 16 workers are free. What is the lowest wall time any schedule can reach?",
+      "options": [
+        "12.5 s, because 200 divided by 16 workers",
+        "About 52.5 s, the sum of both limits",
+        "40 s, because the chain cannot be split across workers",
+        "240 s, because work and chain add up in the worst case"
+      ],
+      "answer": 2,
+      "explanation": "No schedule can finish before the longest chain, 40 s, and none can finish before the work is spread over the workers, 200 / 16 = 12.5 s. The lowest possible time is the larger of the two, 40 s. Adding them gives 52.5 s, which is not a bound, and more workers cannot help once the chain is the limit."
+    },
+    {
+      "question": "A code generator that writes the build time into its output has its cache entry evicted and is rebuilt. 400 targets depend on it and none of their sources changed. What happens to them?",
+      "options": [
+        "They all rebuild, because their keys include the generator's new output hash",
+        "None rebuild, because their own sources are unchanged and the cache looks only at the sources of each target",
+        "Only the targets that depend on it directly rebuild, and every other target still hits the cache",
+        "They rebuild once, and the new bytes then become the permanent result for every later build"
+      ],
+      "answer": 0,
+      "explanation": "A target's key includes the output hashes of its dependencies, so new bytes from the generator change the key of everything downstream, directly or not, and all 400 miss. Unchanged sources do not help, because the keys are no longer the same. Making the step produce the same bytes for the same inputs restores the hits."
+    },
+    {
+      "question": "A commit changes files that 3,000 of 200,000 targets depend on. 20 percent of those miss the cache, each takes 20 s, and there are 2,000 such builds a day. About how many worker-hours a day does this need?",
+      "options": [
+        "About 3.3, which is the cost of one build and forgets that there are 2,000 builds a day",
+        "About 33,000, which is the same work with no target hitting the cache at all",
+        "About 2.2 million, which rebuilds all 200,000 targets in the graph for every build",
+        "About 6,700 (600 targets x 20 s x 2,000 builds, divided by 3,600)"
+      ],
+      "answer": 3,
+      "explanation": "20 percent of 3,000 is 600 targets to build. At 20 s each that is 12,000 s, about 3.3 hours, per build, and 2,000 builds give about 6,667 worker-hours. About 3.3 is one build only, 33,000 is the same work with no cache, and 2.2 million rebuilds the whole graph every time."
+    }
+  ]
+}
