@@ -1,5 +1,6 @@
-// Barrier in JavaScript. Plain JavaScript has no shared-memory threads, so a tiny scheduler replays
-// a fixed arrival order (by duration) and the barrier models the rules: each party waits until all have arrived.
+// Barrier in JavaScript. This is a single-threaded simulation: nothing actually blocks.
+// A tiny scheduler replays a fixed arrival order (by duration) and arrive() returns the released parties
+// once the last one arrives. Real code would await a promise that the last arrival resolves.
 
 class Barrier {
   #parties;

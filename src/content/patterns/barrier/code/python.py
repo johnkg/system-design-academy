@@ -1,5 +1,6 @@
-# Barrier in Python. Real threads would make the order vary, so a tiny scheduler replays
-# a fixed arrival order (by duration) and the barrier models the rules: each party waits until all have arrived.
+# Barrier in Python. This is a single-threaded simulation, not real threads: nothing actually blocks.
+# A tiny scheduler replays a fixed arrival order (by duration) and arrive() returns the released parties
+# once the last one arrives. With real threads use threading.Barrier, whose wait() blocks the caller.
 
 
 class Barrier:

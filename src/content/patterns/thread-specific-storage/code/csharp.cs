@@ -1,6 +1,7 @@
 // Thread-Specific Storage in C#: ThreadLocal<T> gives every thread its own value behind one object.
 // For async/await code use AsyncLocal<T> instead, which flows with the logical call chain, not the thread.
-// A turn-taking scheduler makes two threads interleave in a fixed order, so the output is the same on every run.
+// The threads are real, but a turnstile (test scaffolding, not part of the pattern) forces a fixed interleaving,
+// so the output is the same on every run. Reading the slot itself takes no lock.
 using System;
 using System.Threading;
 

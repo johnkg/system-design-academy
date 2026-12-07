@@ -1,6 +1,7 @@
 # Thread-Specific Storage in Python: threading.local gives every thread its own attributes behind one object.
 # For asyncio tasks use contextvars.ContextVar instead, which follows the task, not the thread.
-# A turn-taking scheduler makes two threads interleave in a fixed order, so the output is the same on every run.
+# The threads are real, but a turnstile (test scaffolding, not part of the pattern) forces a fixed interleaving,
+# so the output is the same on every run. Reading the slot itself takes no lock.
 import threading
 
 request_id = threading.local()  # the accessor: one shared object, one slot per thread

@@ -1,5 +1,5 @@
 // Without the pattern: the request id lives in one shared static field, so concurrent requests overwrite it.
-// A fixed schedule stands in for two requests that take turns, so the output is the same on every run.
+// A fixed schedule replays two requests taking turns in one thread (a simulation, not real threads), so the output is the same on every run.
 using System;
 
 public static class Program

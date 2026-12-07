@@ -1,6 +1,7 @@
 // Thread-Specific Storage in JavaScript. Plain JavaScript has no threads, so the unit of isolation is the
 // async call chain: AsyncLocalStorage (node:async_hooks) keeps one value per chain, even across awaits.
-// A turn-taking scheduler makes two requests interleave in a fixed order, so the output is the same on every run.
+// These are async chains on one thread, not real threads. A turnstile (test scaffolding, not part of the pattern)
+// forces a fixed interleaving, so the output is the same on every run.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 const requestId = new AsyncLocalStorage(); // the accessor: one shared object, one slot per async chain

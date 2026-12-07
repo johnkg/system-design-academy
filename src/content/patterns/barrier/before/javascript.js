@@ -1,5 +1,5 @@
 // Without the pattern: each worker goes straight on to phase 2 when its own phase 1 is done.
-// Real threads would make the order vary, so a tiny scheduler replays a fixed order:
+// Real threads would make the order vary, so a single-threaded simulation replays a fixed order:
 // workers finish phase 1 in order of their duration (worker 2 first, then 3, then 1).
 
 const workers = [
