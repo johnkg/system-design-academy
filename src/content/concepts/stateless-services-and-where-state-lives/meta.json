@@ -1,0 +1,183 @@
+{
+  "name": "Stateless Services and Where State Lives",
+  "area": "architecture",
+  "difficulty": "intermediate",
+  "intent": "Make instances interchangeable so any one can serve any request, and choose deliberately where the state goes instead: the client, a shared store, the database, or one instance with sticky routing, knowing what each choice costs.",
+  "scenario": "A web tier of 4 instances serves 16 users, 4 of them heavy (10 requests each) and 12 light (1 request each), 52 requests in all. With sticky routing the instances carry 13, 3, 13 and 23 requests: the busiest is 1.769 times the mean. Crash instance 0 and 4 sessions are lost; scale in to 3 instances and 5 are lost, and the busiest instance then carries 36 requests (skew 2.077). With sessions in a shared store the load is 13 each (skew 1.000), crash or scale-in loses 0 sessions, and each request pays an extra 1 ms hop (6 ms against 5). If the store itself is down, all 52 requests fail. All numbers are toy values, not measurements.",
+  "problem": "A stateless service keeps nothing between requests that it cannot rebuild, so any instance can answer any request. That is what lets a balancer spread load freely, lets an autoscaler add and remove instances, and lets a deploy replace instances one by one. The moment an instance keeps something only it knows, such as a login session, a shopping cart or an upload in progress, that instance becomes special: requests must be routed back to it, its crash loses data, and removing it hurts users. The design question is therefore not whether state exists, it always does, but where it lives. This page compares the places state can live and what each costs.",
+  "howItWorks": [
+    {
+      "title": "Define stateless precisely",
+      "text": "A service is stateless when an instance can be stopped at any moment and the next request, sent to any other instance, still succeeds. The state is not gone; it is held somewhere else: in the request itself, in a shared store, or in the database. Data an instance can rebuild at any time, such as a local cache, is allowed, because losing it costs speed and not correctness."
+    },
+    {
+      "title": "Option 1: put it in the client",
+      "text": "The server hands the client a signed token or cookie and reads the state back on each request. No server memory is needed, which suits identity and small preferences. The limits are size, since cookies and headers are small and sent on every request, and trust, since the client can read, replay and keep an old copy of what it holds. The server must sign (and for sensitive data encrypt) the value and check it every time, and a signed token is hard to revoke before it expires. See the JWT and session tokens page for those trade-offs."
+    },
+    {
+      "title": "Option 2: a shared fast store",
+      "text": "Sessions, carts and rate counters go in a cache or session store that all instances reach over the network. Any instance can serve any request. In the toy run the load becomes even, 13 requests each on 4 instances (skew 1.000), and a lost instance costs 0 sessions. The price is one extra network hop on each request (6 ms against 5 in the toy), a new service to run and scale, and serialisation of whatever is stored. Set an expiry on each entry so abandoned sessions do not pile up."
+    },
+    {
+      "title": "Option 3: the database",
+      "text": "State that must survive restarts of the store, such as orders, balances and settings, belongs in a durable database, not only in a cache. A session store is often a cache that can be rebuilt by logging in again; an order is not. Decide for each piece of state what happens if it is lost: if the answer is that the user must start over, a cache is enough; if the answer is a lost payment, it needs the database."
+    },
+    {
+      "title": "Option 4: keep it in the instance and route stickily",
+      "text": "Sticky routing, also called session affinity, pins a user to one instance by a cookie or a hash, so the state can stay in that instance's memory with no extra hop. It is the simplest thing that works at small scale. It also has three costs. First, the state is lost when that instance crashes or is replaced in a deploy. Second, load follows the users and not the requests: with 4 heavy users the toy loads are 13, 3, 13 and 23, skew 1.769, while round robin over a shared store gives 13 each. Third, scale-in removes instances that hold live sessions."
+    },
+    {
+      "title": "What breaks with in-process state",
+      "text": "Take the toy sticky setup. A crash of instance 0 loses 4 sessions and fails 2 in-flight requests. Scaling in from 4 to 3 removes instance 3, loses its 5 sessions and moves its users onto instance 0, which then carries 36 requests against a mean of 17.333 (skew 2.077). Autoscaling that scales in by CPU or by time can therefore log users out. A deploy that replaces every instance does the same to every session, unless state is moved first."
+    },
+    {
+      "title": "Shut down gracefully and drain",
+      "text": "Statelessness makes a shutdown cheap, but a clean one still needs steps. On a stop signal the instance fails its readiness check so the balancer sends it no new requests, finishes the requests it already has, closes connections and exits. Kubernetes documents this as a TERM signal followed by a KILL after a grace period, which defaults to 30 seconds. In the toy, a crash or a scale-in without draining fails 2 in-flight requests, and a scale-in with draining fails 0. Draining finishes requests; it does not move in-memory sessions, so the sticky version still loses 5."
+    },
+    {
+      "title": "Local caches are an optimisation, not a source of truth",
+      "text": "An instance may keep a copy of hot data in memory to avoid a network call, as long as the code works with an empty cache and the data is safe to be a little stale. Then a restart costs speed only. Trouble starts when the cache holds the only copy of something, or when several instances hold different versions and users see them flip between requests. Give local entries a short time to live, and keep writes going to the shared store or database. The caching page covers invalidation."
+    },
+    {
+      "title": "Keep configuration and secrets outside the instance",
+      "text": "If configuration or a secret is baked into one instance by hand, that instance is special and cannot be replaced safely. Pass configuration at start through environment settings or a config service, and fetch secrets from a secret manager, so a fresh instance from the same image behaves like any other. Do not write state to local disk either, unless it is a scratch file that can be lost."
+    },
+    {
+      "title": "Count the cost of externalising",
+      "text": "Moving state out is not free. There is an extra hop on the request path (1 ms in the toy, real values depend on the network and the store), serialisation work, and a new dependency that can fail: in the toy, a store outage fails all 52 requests of the stateless version, while the sticky one, which does not use the store, still serves them. So the store needs its own redundancy and a plan for when it is slow or down, such as degrading to a read-only mode. See the graceful degradation page. Sticky routing is still a fair choice for a small system, a short-lived connection such as a streaming session, or state that is cheap to lose, as long as the loss is accepted and not discovered in production."
+    }
+  ],
+  "pros": [
+    "Any instance can serve any request, so the balancer can spread load evenly (13 each in the toy, skew 1.000)",
+    "Scale-in, crash and deploy lose 0 sessions, so autoscaling and rolling deployments become safe",
+    "Instances are replaceable: a fresh one from the same image behaves like the others",
+    "Capacity planning gets simpler, because instances are added for throughput and not to keep state"
+  ],
+  "cons": [
+    "An extra network hop and serialisation on each request that touches state (6 ms against 5 in the toy)",
+    "A new dependency to run, scale and secure, and a new way to fail: all 52 toy requests fail if the store is down",
+    "Client-held state has size and trust limits, and a signed token is hard to revoke early",
+    "Cached copies can go stale or differ between instances if the design treats them as the source of truth"
+  ],
+  "whenToUse": [
+    "The service runs on several instances behind a balancer and must survive instance loss without logging users out",
+    "You autoscale or deploy by replacing instances, so instances come and go often",
+    "State is small and shared by many requests, such as sessions, carts, feature flags and rate-limit counters",
+    "You want the freedom to move instances between machines, zones or clusters"
+  ],
+  "whenNotToUse": [
+    "A single instance on a small internal tool, where the extra store would add more risk than it removes",
+    "Long-lived connections or very large per-user working sets, where moving the state on every request costs more than pinning it (accept stickiness and plan for its loss)",
+    "Latency budgets so tight that even one network hop to a store is too much, in which case keep state local, accept the loss on failure and rebuild it",
+    "State that is truly cheap to lose, where durable external storage adds cost and no value"
+  ],
+  "pitfalls": [
+    "Calling a service stateless while it keeps sessions in memory behind sticky routing, then losing 4 to 5 sessions per instance on every crash or scale-in",
+    "Believing sticky routing balances load: with a few heavy users the toy skew is 1.769, and it grows to 2.077 after a scale-in",
+    "Putting too much or sensitive data in a cookie or token, where it is sent on every request and can be read, replayed or kept after it should be revoked",
+    "Treating a local cache as the only copy of data, or letting instances serve different versions of it without a time limit",
+    "Adding a shared store and not planning for its failure, so that one dependency takes down every instance at once",
+    "Skipping graceful shutdown: instances killed at once drop their in-flight requests (2 per instance in the toy)",
+    "Baking configuration or secrets into a particular instance, so it cannot be replaced safely or rebuilt from the image",
+    "Reading the toy numbers as measurements: they use 16 users, a fixed hash and equal instances, and real skew and latency depend on the real traffic and network"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "load-balancing"
+    },
+    {
+      "kind": "concept",
+      "slug": "caching"
+    },
+    {
+      "kind": "concept",
+      "slug": "jwt-and-session-tokens"
+    },
+    {
+      "kind": "concept",
+      "slug": "horizontal-vs-vertical-scaling"
+    },
+    {
+      "kind": "concept",
+      "slug": "autoscaling"
+    },
+    {
+      "kind": "concept",
+      "slug": "graceful-degradation"
+    },
+    {
+      "kind": "concept",
+      "slug": "containers-and-orchestration"
+    },
+    {
+      "kind": "concept",
+      "slug": "blue-green-and-rolling-deployments"
+    }
+  ],
+  "roles": [
+    {
+      "id": "client",
+      "label": "Clients",
+      "description": "Users, some heavy and some light, who may carry a signed token or session cookie."
+    },
+    {
+      "id": "balancer",
+      "label": "Balancer",
+      "description": "Routes requests: pinned to one instance (sticky) or to any instance in turn (stateless)."
+    },
+    {
+      "id": "instance",
+      "label": "Instances",
+      "description": "Application servers that can crash, be scaled in or be replaced in a deploy."
+    },
+    {
+      "id": "store",
+      "label": "Shared store",
+      "description": "Cache or session store, and the database behind it, that holds state outside the instances."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A web tier keeps login sessions in instance memory and uses sticky routing. An autoscaler removes one of 4 instances because CPU is low. What is the most direct effect on users?",
+      "options": [
+        "The users pinned to the removed instance lose their sessions and have to log in again.",
+        "Nothing visible, because the balancer replays the lost session data to the remaining instances.",
+        "Every user's session ends at once, since all instances share the same memory.",
+        "Only new users are affected, because existing sessions are kept by their cookies alone."
+      ],
+      "answer": 0,
+      "explanation": "With sticky routing the session exists only in the memory of the pinned instance, so removing that instance removes its sessions. In the toy this is 5 of 16 sessions. A cookie only identifies the session; it does not hold the data."
+    },
+    {
+      "question": "Moving sessions from instance memory to a shared store makes the toy load even and loses 0 sessions on a crash. Which cost does this change add?",
+      "options": [
+        "Heavy users must be pinned more tightly to one instance, so that the load skew rises on every request.",
+        "An extra network hop on each request and a new dependency that can fail.",
+        "Every instance must hold a full copy of all sessions in its own memory, which doubles the memory used.",
+        "The balancer can no longer spread requests, so it must route by user id."
+      ],
+      "answer": 1,
+      "explanation": "Externalising state adds a hop (6 ms against 5 in the toy), serialisation, and a store that can fail; in the toy, a store outage fails all 52 requests. In return any instance can serve any request, so routing needs no pinning."
+    },
+    {
+      "question": "An instance receives a stop signal during a rolling deploy. What should a service built for stateless operation do first?",
+      "options": [
+        "Wait until every user session on it has expired by itself, which may take hours, before it will exit.",
+        "Exit at once, because the shared store already holds all state and in-flight requests are retried anyway.",
+        "Copy its in-memory cache to the next instance, since the cache is the source of truth for the data.",
+        "Stop taking new requests, finish those in flight, then exit before the grace period ends."
+      ],
+      "answer": 3,
+      "explanation": "Draining means failing readiness so the balancer stops sending new work, finishing the requests already accepted, and exiting within the grace period. Exiting at once drops in-flight requests (2 in the toy). A local cache is only an optimisation, so it need not be copied."
+    }
+  ],
+  "sources": [
+    {
+      "title": "Pod Lifecycle (Kubernetes documentation source: termination with a TERM signal, a grace period that defaults to 30 seconds, then KILL)",
+      "publisher": "Kubernetes project, website repository",
+      "year": 2026,
+      "url": "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/concepts/workloads/pods/pod-lifecycle.md"
+    }
+  ]
+}

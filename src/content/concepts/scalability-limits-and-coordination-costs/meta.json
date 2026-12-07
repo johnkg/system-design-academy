@@ -1,0 +1,170 @@
+{
+  "name": "Scalability Limits and Coordination Costs",
+  "area": "architecture",
+  "difficulty": "advanced",
+  "intent": "Know why adding nodes stops helping: a serial fraction puts a ceiling on speedup, and the cost of nodes coordinating with each other can make throughput fall past a peak. Learn to read both from a few measurements and to respond by cutting shared state, not by buying nodes.",
+  "scenario": "A service handles 1000 requests per second on one node. In the toy model, 5 percent of the work goes through one shared point (sigma 0.05) and each pair of nodes adds a little coordination (kappa 0.001). Capacity is 3.442 times one node at 4 nodes, 8.040 at 16, peaks at 9.038 with 31 nodes (the exact peak is 30.822), and falls to 7.822 at 64 nodes, although Amdahl's law alone puts the ceiling at 20.000. Four independent shards of 16 nodes give 32.161 times one node. These are example numbers, not measurements.",
+  "problem": "Teams expect twice the nodes to give nearly twice the throughput. Two effects break that. First, some work cannot be spread out: a single lock, a primary that takes every write, a final merge step. If that serial share is a fraction s of the work, speedup with n nodes is 1 / (s + (1 - s) / n) (Amdahl's law), which flattens toward 1 / s. Second, nodes that must agree with each other pay for it, and the number of pairs grows as n times n minus 1, so past some size each new node adds more waiting than work and throughput goes down. Neil Gunther's universal scalability law puts both in one formula with two parameters, sigma for contention and kappa for coherency. This page shows what each term means in real systems, how to estimate them from a few load tests, how to find the peak, and what design changes move it. It is a model: it fits many measurements well, but the two numbers are fitted, and a fit is not an explanation of the cause.",
+  "howItWorks": [
+    {
+      "title": "Define capacity as a ratio to one node",
+      "text": "Let X(n) be throughput with n nodes and C(n) = X(n) / X(1) the relative capacity. Ideal scaling is C(n) = n. Every real system falls below it, and the question is how and why. Using a ratio removes the units and lets you compare a measured curve with a formula. Gunther's paper defines relative capacity in the same way (processors there; nodes, threads or workers here, which is an extension of the idea, not something the paper tests)."
+    },
+    {
+      "title": "The serial fraction caps speedup (Amdahl)",
+      "text": "If a fraction s of the work must run one piece at a time and the rest spreads evenly over n nodes, the time shrinks to s + (1 - s) / n of the original, so speedup is 1 / (s + (1 - s) / n). The same thing can be written n / (1 + s (n - 1)), which is the form that connects to the next step. As n grows, speedup approaches 1 / s: with s = 0.05 the ceiling is 20.000 however many nodes you add. At n = 16 it is already 9.143. Amdahl's law assumes a fixed amount of work; if you make the problem bigger with the machine, a different law (Gustafson's) applies, and the paper treats both."
+    },
+    {
+      "title": "Coordination makes throughput fall (the universal scalability law)",
+      "text": "Gunther's form is C(n) = n / (1 + sigma (n - 1) + kappa n (n - 1)). With kappa = 0 it is exactly Amdahl's law with sigma as the serial fraction. The kappa term grows with n squared, which is the number of pairs of nodes that may need to exchange data, so it eventually beats the linear gain and the curve turns down. In the paper this term is the retrograde part of the curve: past the peak throughput falls. With sigma = 0.05 and kappa = 0.001: C(4) = 3.442, C(16) = 8.040, C(32) = 9.034, C(64) = 7.822, C(128) = 5.422. Amdahl alone gives 15.422 at 64 nodes, so the model says that figure is far too optimistic when coordination matters."
+    },
+    {
+      "title": "Where each term shows up in real systems",
+      "text": "Gunther's paper lists tasks that need locking or sequencing as contention-limited, and shared-writable data, cache pinging between processors and incoherent application state between cluster nodes as coherency-limited. Mapping that onto services is a reading of ours, not a result of the paper. Sigma is the single lock, the primary database that takes every write, a global sequence number, a single queue consumer: everything that must happen one at a time. Kappa is everything where nodes talk to each other more as they multiply: cache invalidation or coherence traffic, a gossip or membership protocol where each node contacts many others, and consensus groups where each decision needs messages to a majority. If the number of peers a node contacts grows with n, expect kappa. If all nodes queue for one resource, expect sigma. Many systems have both."
+    },
+    {
+      "title": "Find the peak",
+      "text": "Setting the slope of C(n) to zero gives n* = sqrt((1 - sigma) / kappa), the node count with the most capacity. The paper states the same result. For sigma = 0.05 and kappa = 0.001 that is 30.822, so the best whole number is 31, with capacity 9.038 (30 gives a slightly lower value). The formula tells you how the peak moves: halving kappa moves it out by about 41 percent (a factor of the square root of 2), while sigma only has a small effect on the position of the peak, though it lowers the whole curve. Doubling sigma from 0.05 to 0.1 moves the peak from 30.822 to 30.000 and drops capacity at the peak from 9.038 to 6.289."
+    },
+    {
+      "title": "Fit sigma and kappa from a few measurements",
+      "text": "Measure throughput at several node counts, including 1. Compute C(n) = X(n) / X(1). Then y = n / C(n) - 1 equals sigma (n - 1) + kappa n (n - 1), so y / (n - 1) = sigma + kappa n is a straight line in n: its intercept is sigma and its slope is kappa. Two points give a line; more points and a least-squares fit give a check. In the toy run, throughputs of 1000, 3442 and 8040 requests per second at 1, 4 and 16 nodes fit to sigma 0.050 and kappa 0.001, a predicted peak of 30.866 nodes (the true 30.822, because the measurements were rounded to whole requests per second). Real fits need measurements that are steady and span the range where the curve bends, and the fitted peak is an estimate: do not trust it much beyond the largest n you measured. This straight-line method is ours, derived from the formula; the paper presents the law but does not prescribe it."
+    },
+    {
+      "title": "Respond: cut shared state first",
+      "text": "To lower sigma, shrink what is serialised: finer locks, per-key state, moving work out of the critical section, batching so one pass through the shared point carries many items. Batching 10 requests per lock acquisition roughly divides the per-request serial cost by 10, if it does not add waiting for the batch. To lower kappa, reduce all-to-all talk: avoid global coordination, keep consensus groups small, use hierarchical or gossip designs, and route each key to one owner. The most reliable change is to partition by key into independent shards (see database sharding and consistent hashing), so each group stays below its own peak. In the toy model one group of 64 nodes gives 7.822 times one node, while 4 independent shards of 16 give 32.161. That assumes requests split evenly by key and shards never need each other; a hot key or a cross-shard transaction brings the coordination back."
+    },
+    {
+      "title": "Check the model against the system",
+      "text": "A good fit is not proof of the cause. Run the load test where the curve is bending, look at the real bottleneck (lock wait time, queue length at the primary, network traffic between nodes) and check that it grows the way sigma or kappa predict. Also watch for different causes of a flat curve: the load generator is the limit, the database behind the service is the limit, or the nodes share a network link. The model describes throughput at saturation; latency under a fixed load is a queueing question (see queueing theory and Little's law)."
+    }
+  ],
+  "pros": [
+    "Two parameters explain a lot: the ceiling set by the serial share, and a peak set by pairwise coordination",
+    "Cheap to apply: a handful of load tests at a few node counts give a fit and a predicted peak",
+    "Tells you which lever to pull: sigma wants less serialised work, kappa wants less all-to-all coordination",
+    "Shows why sharding works: each shard stays below its own peak, so capacity adds up (4 shards of 16 give 32.161 against 7.822 for one group of 64 in the toy model)"
+  ],
+  "cons": [
+    "It is a curve fit: sigma and kappa describe the measurements, not the cause, and different causes can give the same curve",
+    "Predictions far beyond the measured node counts are unreliable, especially the peak",
+    "It assumes identical nodes and steady, saturating load; skewed keys, heterogeneous hardware and changing workloads break the assumptions",
+    "A flat curve may come from the load generator, a downstream database or a shared network, none of which the model separates"
+  ],
+  "whenToUse": [
+    "You plan a bigger cluster and want to know whether more nodes will still help",
+    "A load test shows throughput flattening or falling as you add workers, and you want a number for how bad the contention or coordination is",
+    "You are choosing between one big coordination group and several independent shards",
+    "You need to explain to others why a coordinated system should be split before it is scaled further"
+  ],
+  "whenNotToUse": [
+    "To predict latency under a fixed offered load; use queueing theory for that",
+    "When the workload is embarrassingly parallel and independent per request, where scaling is already close to linear and there is little to fit",
+    "To claim a root cause from the fit alone, without looking at the real bottleneck",
+    "To extrapolate the peak well beyond the node counts you have measured"
+  ],
+  "pitfalls": [
+    "Adding nodes to a system that is past its peak: capacity falls from 9.038 at 31 nodes to 7.822 at 64 in the toy model",
+    "Assuming Amdahl's law alone is the whole story: it said 15.422 at 64 nodes where the full toy model gives 7.822",
+    "Fitting only the first few points, where sigma and kappa cannot be told apart, and then trusting the predicted peak",
+    "Mixing up the two terms: a single hot lock needs sigma-style fixes (split the lock, batch), all-to-all traffic needs kappa-style fixes (partition, shrink the group)",
+    "Treating a toy fit as a measurement of a product or provider; the numbers on this page are example parameters",
+    "Sharding by a key with a hot spot, so one shard still sits past its peak while the others are idle",
+    "Measuring with a load generator that is itself saturated, and blaming the service for a curve the generator made"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "horizontal-vs-vertical-scaling"
+    },
+    {
+      "kind": "concept",
+      "slug": "database-sharding"
+    },
+    {
+      "kind": "concept",
+      "slug": "locks-deadlocks-and-contention"
+    },
+    {
+      "kind": "concept",
+      "slug": "consensus"
+    },
+    {
+      "kind": "concept",
+      "slug": "queueing-theory-and-littles-law"
+    },
+    {
+      "kind": "concept",
+      "slug": "consistent-hashing"
+    },
+    {
+      "kind": "concept",
+      "slug": "thread-pools-and-sizing"
+    }
+  ],
+  "roles": [
+    {
+      "id": "load",
+      "label": "Requests",
+      "description": "Offered work that arrives at the cluster."
+    },
+    {
+      "id": "nodes",
+      "label": "Nodes",
+      "description": "Identical workers whose number we change."
+    },
+    {
+      "id": "shared",
+      "label": "Shared point",
+      "description": "A lock, a primary or a sequencer that handles one thing at a time; the source of sigma."
+    },
+    {
+      "id": "peers",
+      "label": "Peer coordination",
+      "description": "Node-to-node agreement traffic that grows with the number of pairs; the source of kappa."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Load tests give 1000 requests per second on 1 node, 8040 on 16 nodes and 7822 on 64 nodes. The team plans to add 64 more nodes. What does the universal scalability law suggest?",
+      "options": [
+        "Add them, since Amdahl's law says the speedup only flattens and never falls.",
+        "Add them in small batches of 8, because the curve rises again once the cluster passes about 100 nodes.",
+        "Do not: past the peak, more nodes lower throughput. Cut shared state or partition by key first.",
+        "Add them only after doubling the memory per node, since memory size sets the peak of the curve."
+      ],
+      "answer": 2,
+      "explanation": "Throughput fell from 16 to 64 nodes, so the system is past its peak. Amdahl's law has no kappa term and cannot show a fall, which is why it is the wrong guide here. The curve does not rise again, and memory per node is not a term of the law. Partitioning by key or removing coordination moves the peak."
+    },
+    {
+      "question": "Which change mainly lowers kappa rather than sigma?",
+      "options": [
+        "Partition keys so each node coordinates with a few peers, not all.",
+        "Hold a lock for a shorter time by moving slow work outside the critical section of the code.",
+        "Batch ten writes into one commit at the primary so that the serial step runs less often.",
+        "Raise the thread pool size on the single primary so that it handles more writes in parallel."
+      ],
+      "answer": 0,
+      "explanation": "Kappa measures pairwise coordination, which grows with the number of pairs of nodes, so reducing how many peers must agree reduces it. Shorter lock holding and batching cut the serialised share, which is sigma. A bigger pool on one primary does not remove the shared point."
+    },
+    {
+      "question": "A fit gives sigma 0.05 and kappa 0.001. About how many nodes give the most throughput, and what does Amdahl's law alone give as the ceiling?",
+      "options": [
+        "About 5 nodes, and a ceiling of 50, since the peak is 1 divided by sigma, times 100.",
+        "About 1000 nodes, and a ceiling of 20, since the peak is 1 divided by kappa.",
+        "About 95 nodes, and a ceiling of 0.05, since the peak is (1 - sigma) divided by sigma.",
+        "About 31 nodes (the exact peak is 30.822), and an Amdahl ceiling of 20."
+      ],
+      "answer": 3,
+      "explanation": "The peak is sqrt((1 - sigma) / kappa) = sqrt(950) = 30.822, and the Amdahl ceiling is 1 / sigma = 20. The other options use formulas that are not in the law."
+    }
+  ],
+  "sources": [
+    {
+      "title": "A General Theory of Computational Scalability Based on Rational Functions",
+      "publisher": "Neil J. Gunther (arXiv 0808.1431)",
+      "year": 2008,
+      "url": "https://arxiv.org/abs/0808.1431"
+    }
+  ]
+}
