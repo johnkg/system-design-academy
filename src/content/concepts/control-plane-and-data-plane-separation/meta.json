@@ -1,0 +1,155 @@
+{
+  "name": "Control Plane and Data Plane Separation",
+  "area": "architecture",
+  "difficulty": "advanced",
+  "intent": "Split a system into a simple, high-volume data plane that serves requests and a complex, low-volume control plane that configures it, so the data plane keeps serving with its last known configuration when the control plane is down.",
+  "scenario": "A fleet of 1000 proxy nodes serves 100 requests per second for 300 seconds (30000 requests, toy numbers). The control plane that hands out routing configuration goes down from second 60 to second 180. If each request asks the control plane for its configuration, 12000 requests fail (success 0.600). With a cache that lives 90 seconds, 9000 fail (0.700). If the nodes keep their last known configuration, none fail (1.000). When the control plane returns, 1000 nodes fetching at once is 10 times its capacity; spreading the fetches over 20 seconds is half of it.",
+  "problem": "Most systems have two kinds of work. The data plane does the thing users pay for: it routes, stores, forwards or serves requests, at high volume and with a strict availability target. The control plane decides how the data plane should behave: it creates resources, pushes routes and settings, scales fleets and rolls out changes. It is more complex, handles far fewer calls, and tolerates being down for a while. If the two are tangled, so that every request waits on a control plane call, the data plane inherits the control plane's weaker availability and its capacity limits. Separating them lets the data plane be small, simple and mostly stateless about decisions, while the control plane can be rich and slow. The price is that configuration now has to travel from one to the other, and a bad configuration can reach every data plane node.",
+  "howItWorks": [
+    {
+      "title": "Put the work on the right side",
+      "text": "Data plane work is per request, high volume and latency sensitive: forwarding, lookups, enforcing a rule. Control plane work is per change, low volume and allowed to be slow: creating a resource, editing a route, validating a rule, deciding where to place a workload. A useful test is the rate: if it happens on every request it belongs to the data plane, and if it happens when a person or a scheduler changes something it belongs to the control plane."
+    },
+    {
+      "title": "Keep the data plane off the control plane's request path",
+      "text": "The data plane should not call the control plane while serving a request. If it did, every request would depend on the control plane being up, fast and sized for the full request rate. In the toy outage, a call per request fails 12000 of 30000 requests (0.600 success), exactly the requests that arrived while the control plane was down. The data plane should hold the configuration it needs locally and consult only that copy."
+    },
+    {
+      "title": "Be statically stable",
+      "text": "Static stability means the data plane keeps working with its last known good configuration when the control plane is unavailable. It does not need the control plane to keep doing what it already does, so an outage of the control plane stops changes but not traffic. In the toy outage the nodes keep serving all 30000 requests (success 1.000). What it cannot do is adapt: during the outage nothing new can be created, scaled or repaired through the control plane, so capacity and routes stay as they were."
+    },
+    {
+      "title": "Distribute configuration by push or pull",
+      "text": "In a pull design each data plane node fetches the configuration on a schedule or when told that a new version exists. It is simple, and a node that was offline catches up on its own. In a push design the control plane sends changes to nodes as they happen, so changes arrive faster, but it must track which nodes are connected and what each has. Many systems combine them: push a small change notification, pull the content. Either way the data plane stores what it receives on local disk or memory so it can restart without the control plane."
+    },
+    {
+      "title": "Version every configuration and keep the last good one",
+      "text": "Each configuration is an immutable numbered version, such as version 2 and version 3. A node validates a new version before it switches, keeps the previous version, and can return to it. Rollback then means pointing nodes back at version 2, not editing a live config by hand. A node that cannot load a new version should keep the old one and report the failure, rather than stop serving."
+    },
+    {
+      "title": "Limit the blast radius of a push",
+      "text": "A configuration change is a deployment to the data plane, and a bad one is the same as a bad release. Pushing version 3 to all 1000 nodes at once affects 1000 nodes. Pushing it in stages of 10, then 100, then 1000 nodes, and halting when the first stage looks unhealthy, affects 10 before the rollback to version 2. This works only if health checks can tell a bad stage from a good one and the push really stops. Combined with cells, a push can also go to one cell at a time."
+    },
+    {
+      "title": "Plan recovery, not just failure",
+      "text": "When the control plane comes back, every data plane node that was waiting will try to fetch at about the same time. In the toy model 1000 nodes at once is 1000 fetches in one second against a capacity of 100, which is 10 times over, and the control plane may fall over again. Adding random jitter to retry and refresh times, and backing off after failures, spreads the load: over 20 seconds it is 50 fetches per second, half of capacity. The control plane should also be able to shed or queue fetches rather than fail on all of them."
+    }
+  ],
+  "pros": [
+    "The data plane's availability no longer depends on the control plane, so a control plane outage stops changes but not traffic",
+    "Each plane can be built for its own job: the data plane simple and fast, the control plane rich and careful",
+    "The control plane is sized for the rate of changes, not for the request rate",
+    "Versioned configuration gives a clear unit to validate, stage and roll back"
+  ],
+  "cons": [
+    "Configuration must be distributed, stored locally and kept consistent enough across many nodes, which is extra machinery",
+    "During a control plane outage the system cannot adapt: no scaling, repair, new resources or emergency changes through that path",
+    "Nodes can run on stale configuration for a long time, so old routes, expired certificates or revoked permissions may stay in force",
+    "A bad configuration push can reach every data plane node, so the control plane becomes a new way to cause a large outage"
+  ],
+  "whenToUse": [
+    "A high-volume serving path (gateway, proxy, load balancer, storage nodes) needs a much higher availability target than the tooling that configures it",
+    "Configuration changes are rare compared with requests, and a node can act on a local copy for a while",
+    "You operate a fleet where a failed management service must not take customer traffic down with it"
+  ],
+  "whenNotToUse": [
+    "A small system where one process serves requests and holds its own settings, so there is no second plane worth running",
+    "Decisions that must be fresh on every request, such as a hard quota that must never be exceeded, where a local copy would be wrong and the check really belongs on the request path",
+    "Configuration that changes as often as requests arrive; then it is data plane state, not control plane configuration"
+  ],
+  "pitfalls": [
+    "A hidden call to the control plane on the request path, such as a lookup on a cache miss or a license check, which quietly removes static stability",
+    "Never testing the outage: a data plane that has only ever started with the control plane up may fail to boot from its local copy",
+    "No jitter or backoff on fetch and retry, so recovery from an outage becomes a stampede of every node at once",
+    "Pushing to every node at once, or letting a push continue after a failing stage, so a bad version turns into a fleet-wide outage",
+    "Letting a node discard its last good configuration when a new one fails to load, or when the control plane answers with an empty or corrupt response",
+    "Treating the control plane as unimportant because it can be down: stale security settings and stuck changes during a long outage still need an owner and an alarm"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "api-gateway"
+    },
+    {
+      "kind": "study",
+      "slug": "service-discovery-registry"
+    },
+    {
+      "kind": "study",
+      "slug": "configuration-management-service"
+    },
+    {
+      "kind": "concept",
+      "slug": "feature-flags"
+    },
+    {
+      "kind": "concept",
+      "slug": "cell-based-architecture-and-blast-radius"
+    },
+    {
+      "kind": "concept",
+      "slug": "graceful-degradation"
+    },
+    {
+      "kind": "study",
+      "slug": "progressive-delivery-platform"
+    }
+  ],
+  "roles": [
+    {
+      "id": "operator",
+      "label": "Operators",
+      "description": "People and pipelines that change configuration."
+    },
+    {
+      "id": "control",
+      "label": "Control plane",
+      "description": "Stores, validates and versions configuration, and distributes it."
+    },
+    {
+      "id": "node",
+      "label": "Data plane nodes",
+      "description": "Serve requests using a local copy of the last known configuration."
+    },
+    {
+      "id": "client",
+      "label": "Clients",
+      "description": "Send the requests the data plane serves."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A proxy fleet keeps serving traffic with its last known routes while the service that publishes routes is down. What is this property called, and what does it not allow?",
+      "options": [
+        "Eventual consistency; it does not allow reads.",
+        "Fail-fast design; it does not allow any retries.",
+        "Static stability; it does not allow new routes to be pushed until the control plane is back.",
+        "Strong consistency; it does not allow stale data."
+      ],
+      "answer": 2,
+      "explanation": "Static stability is the data plane carrying on with its last known good configuration. The cost is that nothing can change through the control plane until it returns, so new routes, scaling and repairs wait."
+    },
+    {
+      "question": "Each data plane node asks the control plane for its settings on every request. The control plane has an outage. What happens, and what is the fix?",
+      "options": [
+        "Requests during the outage fail, because the data plane depends on the control plane; keep a local copy of the configuration and serve from it.",
+        "Nothing, because the control plane only handles rare calls.",
+        "Requests slow down but all succeed, because retries hide the outage.",
+        "Only new nodes are affected, because old nodes remember their settings."
+      ],
+      "answer": 0,
+      "explanation": "A call per request ties every request to the control plane's availability: in the toy run that is 12000 failures out of 30000. The fix is a local copy of the last known configuration, so the data plane does not call the control plane while serving."
+    },
+    {
+      "question": "A bad configuration, version 3, must go to 1000 nodes. Which rollout limits the damage most?",
+      "options": [
+        "Push to all 1000 at once, so the problem is found as fast as possible.",
+        "Push to the 100 oldest nodes at once, because they are the most stable.",
+        "Ask each node to fetch version 3 whenever it likes, with no limit.",
+        "Push to 10 nodes, check their health, and continue only if they are healthy; roll back to version 2 if not."
+      ],
+      "answer": 3,
+      "explanation": "A configuration push is a deployment. Staging it in small steps with a health check between them keeps a bad version to a few nodes (10 in the toy example) and leaves version 2 to roll back to, while an all-at-once push affects all 1000."
+    }
+  ]
+}
