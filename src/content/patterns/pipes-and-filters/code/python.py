@@ -1,5 +1,5 @@
 # Pipes and Filters in Python. Each filter takes a list of lines and returns a list (batch style).
-# Generator functions (yield) would stream one item at a time instead, but dedupe-style filters still need state.
+# Generator functions (yield) would stream one item at a time instead, but a filter like dedupe needs state and a sort needs all input.
 import json
 
 
@@ -12,7 +12,7 @@ class Filter:
 trim = Filter("trim", lambda items: [s.strip() for s in items])
 drop_blank = Filter("dropBlank", lambda items: [s for s in items if s != ""])
 lowercase = Filter("lowercase", lambda items: [s.lower() for s in items])
-dedupe = Filter("dedupe", lambda items: list(dict.fromkeys(items)))  # Needs to see all items, so it is batch
+dedupe = Filter("dedupe", lambda items: list(dict.fromkeys(items)))  # Keeps a set of seen lines: needs state, but could still stream
 
 
 class Pipeline:

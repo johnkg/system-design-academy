@@ -1,5 +1,6 @@
 // Lazy Initialization in JavaScript. The race demo is single-threaded: a tiny scheduler replays a fixed
-// order of steps, so the interleaving is the same on every run. Real code would use a lock or a safe lazy type.
+// order of steps, so the interleaving is the same on every run. JavaScript itself runs one thread at a time, but the same race appears across await points (cache the promise, not the result).
+// In languages with real threads, use a lock or a safe lazy type.
 
 class Lazy {
   #name;

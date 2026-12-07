@@ -1,5 +1,6 @@
 # Lazy Initialization in Python. The race demo is single-threaded: a tiny scheduler replays a fixed
-# order of steps, so the interleaving is the same on every run. Real code would use a lock or a safe lazy type.
+# order of steps, so the interleaving is the same on every run. Real code would use a lock around the build
+# (functools.cache alone does not stop two threads from both building) or a module-level initializer.
 
 
 class Lazy:

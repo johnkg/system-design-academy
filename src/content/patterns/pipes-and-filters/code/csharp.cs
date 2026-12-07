@@ -1,5 +1,5 @@
 // Pipes and Filters in C#. Each filter takes a list of lines and returns a list (batch style).
-// Lazy LINQ with IEnumerable (or yield return) would stream one item at a time, but dedupe-style filters still need state.
+// Lazy LINQ with IEnumerable (or yield return) would stream one item at a time, but a filter like dedupe needs state and a sort needs all input.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -37,7 +37,7 @@ class Program
         var trim = new Filter("trim", items => items.Select(s => s.Trim()).ToList());
         var dropBlank = new Filter("dropBlank", items => items.Where(s => s != "").ToList());
         var lowercase = new Filter("lowercase", items => items.Select(s => s.ToLowerInvariant()).ToList());
-        var dedupe = new Filter("dedupe", items => items.Distinct().ToList()); // Needs to see all items, so it is batch
+        var dedupe = new Filter("dedupe", items => items.Distinct().ToList()); // Keeps a set of seen lines: needs state, but could still stream
 
         var lines = new List<string> { "  ERROR Disk full ", "", "# rotated at midnight", "info started", "ERROR disk full", "   ", "Info Started" };
 

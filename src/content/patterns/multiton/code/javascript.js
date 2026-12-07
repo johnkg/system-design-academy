@@ -1,6 +1,7 @@
 // Multiton in JavaScript: a registry that holds exactly one client per tenant key.
 // The race demo at the end is a single-threaded simulation, not real threads: a tiny scheduler
 // replays a fixed order of steps, so the output is the same on every run.
+// JavaScript runs one thread at a time, so this plain Map is safe unless creation is asynchronous; then store the promise.
 
 let created = 0;
 

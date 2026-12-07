@@ -1,10 +1,10 @@
 // Pipes and Filters in JavaScript. Each filter takes an array of lines and returns an array (batch style).
-// Generator functions (function*) would stream one item at a time instead, but dedupe-style filters still need state.
+// Generator functions (function*) would stream one item at a time instead, but a filter like dedupe needs state and a sort needs all input.
 
 const trim = { name: "trim", apply: (items) => items.map((s) => s.trim()) };
 const dropBlank = { name: "dropBlank", apply: (items) => items.filter((s) => s !== "") };
 const lowercase = { name: "lowercase", apply: (items) => items.map((s) => s.toLowerCase()) };
-const dedupe = { name: "dedupe", apply: (items) => [...new Set(items)] }; // Needs to see all items, so it is batch
+const dedupe = { name: "dedupe", apply: (items) => [...new Set(items)] }; // Keeps a set of seen lines: needs state, but could still stream
 
 class Pipeline {
   #filters = [];
