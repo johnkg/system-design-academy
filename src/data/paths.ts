@@ -231,7 +231,7 @@ export const paths: LearningPath[] = [
     audience: 'Writing code',
     blurb: 'Twelve classic patterns in three groups: how objects get made, how they are joined together, and how they share work. Each page shows the tangled version first, then the pattern, with a simulation and a quiz.',
     steps: [
-      ...day('Making objects', p('factory-method'), p('builder'), p('singleton')),
+      ...day('Making objects', p('factory-method'), p('builder'), p('singleton'), p('lazy-initialization'), p('multiton'), p('service-locator')),
       ...day('Joining objects', p('adapter'), p('decorator'), p('facade'), p('proxy')),
       ...day('Sharing work', p('strategy'), p('observer'), p('command'), p('state'), p('template-method')),
     ],
@@ -242,7 +242,7 @@ export const paths: LearningPath[] = [
     audience: 'Going deeper',
     blurb: 'The patterns behind data access layers, service boundaries and concurrent code: repositories and units of work, translating between models, sidecars and fan-out, and futures, reactors and read-write locks.',
     steps: [
-      ...day('Data access', p('repository'), p('unit-of-work'), p('data-mapper')),
+      ...day('Data access', p('repository'), p('unit-of-work'), p('data-mapper'), p('identity-map')),
       ...day('Between services', p('anti-corruption-layer'), p('backends-for-frontends'), p('sidecar'), p('ambassador'), p('scatter-gather'), p('claim-check')),
       ...day('Concurrent code', p('future-promise'), p('reactor'), p('read-write-lock'), p('monitor-object'), p('guarded-suspension'), p('balking'), p('thread-specific-storage'), p('barrier')),
     ],
@@ -296,7 +296,7 @@ export const paths: LearningPath[] = [
     blurb: 'The remaining Gang of Four patterns: families of objects, copies, trees, bridges and shared state, then chains of handlers, mediators, snapshots, iteration, visiting and little languages.',
     steps: [
       ...day('Making and shaping objects', p('abstract-factory'), p('prototype'), p('bridge'), p('composite'), p('flyweight')),
-      ...day('Behaviour between objects', p('chain-of-responsibility'), p('mediator'), p('memento'), p('iterator'), p('visitor'), p('interpreter')),
+      ...day('Behaviour between objects', p('chain-of-responsibility'), p('mediator'), p('memento'), p('iterator'), p('visitor'), p('interpreter'), p('pipes-and-filters')),
     ],
   },
   {

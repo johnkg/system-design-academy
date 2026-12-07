@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-22',
+    title: 'Design patterns, five more',
+    items: [
+      { text: 'Five new patterns: lazy initialization, service locator, multiton, identity map and pipes and filters. Each has a playground and runs the same in JavaScript, Python and C#.', href: 'patterns/' },
+      { text: 'They are added to the pattern paths next to the patterns they are most often compared with.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-21',
     title: 'Design patterns, five concurrency patterns',
     items: [
