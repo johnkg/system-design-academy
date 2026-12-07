@@ -244,7 +244,7 @@ export const paths: LearningPath[] = [
     steps: [
       ...day('Data access', p('repository'), p('unit-of-work'), p('data-mapper')),
       ...day('Between services', p('anti-corruption-layer'), p('backends-for-frontends'), p('sidecar'), p('ambassador'), p('scatter-gather'), p('claim-check')),
-      ...day('Concurrent code', p('future-promise'), p('reactor'), p('read-write-lock')),
+      ...day('Concurrent code', p('future-promise'), p('reactor'), p('read-write-lock'), p('monitor-object'), p('guarded-suspension'), p('balking'), p('thread-specific-storage'), p('barrier')),
     ],
   },
   {
