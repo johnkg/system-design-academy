@@ -163,6 +163,13 @@ export const paths: LearningPath[] = [
     steps: [c('test-pyramid-and-where-to-test'), c('flaky-tests'), c('test-doubles-and-over-mocking'), c('coverage-and-mutation-testing'), c('property-based-testing-and-fuzzing'), s('ci-cd-system')],
   },
   {
+    id: 'boundaries-contracts-and-limits',
+    title: 'Boundaries, contracts and limits',
+    audience: 'Going deeper',
+    blurb: 'Find the boundaries from the business flow, see how team layout shapes them, agree the contracts between them, decide where state lives, map what fails together, and know the limit of adding nodes.',
+    steps: [c('event-storming-and-finding-boundaries'), c('conways-law-and-team-boundaries'), c('api-first-and-contract-driven-design'), c('stateless-services-and-where-state-lives'), c('failure-domains-and-dependency-tiers'), c('scalability-limits-and-coordination-costs')],
+  },
+  {
     id: 'how-services-fit-together',
     title: 'How services fit together',
     audience: 'Going deeper',
