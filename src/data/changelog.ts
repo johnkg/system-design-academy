@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-21',
+    title: 'Design patterns, five concurrency patterns',
+    items: [
+      { text: 'Five new concurrency patterns: monitor object, guarded suspension, balking, thread-specific storage and barrier. Each has a playground and runs the same in JavaScript, Python and C#.', href: 'patterns/' },
+      { text: 'They join the Concurrent code day of the Patterns for services and concurrency path.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-20',
     title: 'Architecture, six more concepts',
     items: [

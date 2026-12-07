@@ -63,6 +63,7 @@ Wave 7 case studies (done): payment-reconciliation-service, mobile-release-and-r
 **Wave 20: thin areas, architecture** (built; fact-check pending or see factChecked on each page; several pages carry no `sources` because the cited hosts were not reachable from the build session): quality-attributes-and-tradeoff-analysis, cell-based-architecture-and-blast-radius, multi-tenancy-isolation-models, data-ownership-and-database-per-service, architecture-decision-records-and-fitness-functions; path architecture-that-lasts. Plan: thin areas first (architecture, then design patterns, concurrency, mobile, payments, testing).
 **Wave 21: thin areas, architecture round 2** (built; fact-check status on each page; most pages have no `sources` because cited hosts were not reachable): control-plane-and-data-plane-separation, service-granularity-and-the-distributed-monolith, orchestration-vs-choreography, serverless-architecture-and-its-limits, integration-styles-and-temporal-coupling, build-vs-buy-and-vendor-lock-in; path how-services-fit-together. Architecture now has 16 concepts. Next in the thin-areas plan: design patterns, then concurrency, mobile, payments, testing.
 **Wave 22: thin areas, architecture round 3** (built; fact-check status on each page; several pages have no `sources` because cited hosts were not reachable): api-first-and-contract-driven-design, conways-law-and-team-boundaries, stateless-services-and-where-state-lives, failure-domains-and-dependency-tiers, scalability-limits-and-coordination-costs, event-storming-and-finding-boundaries; path boundaries-contracts-and-limits. Architecture now has 22 concepts.
+**Wave 23: design patterns batch 1, concurrency** (built; fact-check status on each page): five patterns with deterministic scheduler samples in JS, Python and C#: monitor-object, guarded-suspension, balking, thread-specific-storage, barrier.
 **Wave 14: AI depth round two** (built; plan `docs/superpowers/plans/2026-12-02-ai-depth-2.md`): mixture-of-experts, flash-attention-and-memory-efficient-attention, chain-of-thought-and-test-time-compute, alignment-rlhf-dpo-and-reward-hacking, multimodal-models-and-clip, diffusion-models (aifoundations); chunking-reranking-and-hybrid-retrieval, llm-as-judge-and-benchmark-contamination, speculative-decoding (aiml); case study ai-customer-support-assistant; path smarter-and-cheaper-models. Independently fact-checked (factChecked 2026-12-02).
 Done: independent fact-check of the 14 new AI concepts, 2 new case studies and 17 new patterns (all carry factChecked 2026-11-27).
 
@@ -72,12 +73,18 @@ Next candidates: a new area (none queued; propose).
 
 Simulation ideas: caching (hit/miss ratio with eviction policies), sharding and consistent hashing (add or remove a node and watch keys move), CAP (partition the network and choose consistency or availability), rate limiting (token bucket vs sliding window), circuit breaker (open/half-open/closed under failing calls), message queues (producers, consumers, a slow consumer).
 
+## Architecture backlog (saved 2026-12-07, after architecture reached 22 concepts)
+Concept ideas not yet built: durable-execution-and-workflow-as-code; layers-vs-vertical-slices; designing-for-operability; branch-by-abstraction-and-parallel-change; operational-vs-analytical-data-architecture; latency-budgets-across-a-call-chain; microkernel-and-plugin-architectures; cost-aware-architecture; disaster-recovery-tiers (RPO, RTO, pilot light, warm standby, active-active). Capstone studies to close the three architecture paths: modular-monolith-to-cells migration (how-services-fit-together), multi-tenant platform with tiers (architecture-that-lasts), contract-first partner platform (boundaries-contracts-and-limits). Many architecture pages have no `sources` because vendor, standards and book hosts were blocked from the build session; if those hosts are allowed, go back and add real citations. Design patterns come first (see below), then this list.
+
+## Design patterns backlog (in progress)
+Batch 1, concurrency: monitor-object, guarded-suspension, balking, thread-specific-storage, barrier. Batch 2: lazy-initialization, service-locator, multiton (creational), identity-map (enterprise), pipes-and-filters (behavioral).
+
 ## Later
 - More areas: none queued; propose the next one
 - Walkthrough check: a few steps still quote a rounded figure that the check accepts (the time-series database study says "45 GB" where the page shows 45.3 GB); find out why and decide whether to tighten it
 
 ## Status
-- Design patterns: all 40 built, with JS, Python and C# samples (verified by `npm run check:samples`)
+- Design patterns: all 45 built, with JS, Python and C# samples (verified by `npm run check:samples`)
 - Site generalised: area-based catalog with search and filters, concept pages, breadcrumbs, `/compare/` for patterns
 - Accessibility pass done (axe-core clean in light and dark, keyboard checks)
 - Plan an idea (`/advisor/`): describe an app or a page and see which of 24 needs it has, what to use for each and the closest case studies. Word matching in the browser, no AI. Ideas for later: more needs, a need-by-need comparison of options, and an optional AI mode where the reader brings their own key
