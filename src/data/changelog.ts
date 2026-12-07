@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-18',
+    title: 'Architecture, five new concepts',
+    items: [
+      { text: 'Five new architecture concepts: quality attributes and trade-off analysis, data ownership and database per service, multi-tenancy isolation models, cell-based architecture and blast radius, and architecture decision records with fitness functions. Each has a simulation and code in JavaScript, Python and C#.', href: 'concepts/quality-attributes-and-tradeoff-analysis/' },
+      { text: 'A new path, Architecture that lasts, follows Shaping a system and ties the five together with the multi-tenant SaaS design.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-17',
     title: 'Two capstone designs, and a steadier Review page',
     items: [

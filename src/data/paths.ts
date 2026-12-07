@@ -163,6 +163,13 @@ export const paths: LearningPath[] = [
     steps: [c('test-pyramid-and-where-to-test'), c('flaky-tests'), c('test-doubles-and-over-mocking'), c('coverage-and-mutation-testing'), c('property-based-testing-and-fuzzing'), s('ci-cd-system')],
   },
   {
+    id: 'architecture-that-lasts',
+    title: 'Architecture that lasts',
+    audience: 'Going deeper',
+    blurb: 'Choose between competing qualities, decide who owns the data, share a product between customers, limit the damage of a failure, and keep the design true over time. A second pass after Shaping a system.',
+    steps: [c('quality-attributes-and-tradeoff-analysis'), c('data-ownership-and-database-per-service'), c('multi-tenancy-isolation-models'), s('multi-tenant-saas'), c('cell-based-architecture-and-blast-radius'), c('architecture-decision-records-and-fitness-functions')],
+  },
+  {
     id: 'shaping-a-system',
     title: 'Shaping a system: where to draw the lines',
     audience: 'Going deeper',
