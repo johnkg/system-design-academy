@@ -41,7 +41,7 @@ public static class Program
         var shown = live.Select(i => load[i]).ToList();
         double mean = total / live.Count;
         int shutdownFail = ev == "crash0" || ev == "scalein" ? InFlight : 0;
-        double outageFail = ev == "storedown" && mode == "stateless" ? total : 0;
+        int outageFail = ev == "storedown" && mode == "stateless" ? (int)total : 0;
         int ms = AppMs + (mode == "stateless" ? StoreHopMs : 0);
         Console.WriteLine($"{mode} {ev} heavy {heavy}: live {live.Count}, sessions lost {lost}, requests failed {shutdownFail + outageFail}, load [{string.Join(", ", shown.Select(F3))}], skew {F3(shown.Max() / mean)}, latency {ms} ms");
     }
