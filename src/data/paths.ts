@@ -153,7 +153,7 @@ export const paths: LearningPath[] = [
     title: 'Concurrency without the mystery bugs',
     audience: 'Writing code',
     blurb: 'Why two updates at once lose data, what locks fix and what they break, how async differs from threads, and how to size the workers and queues around them. Every page runs the same program under every ordering.',
-    steps: [c('race-conditions-and-atomicity'), c('locks-deadlocks-and-contention'), c('threads-async-and-the-event-loop'), c('thread-pools-and-sizing'), c('producer-consumer-and-bounded-queues'), s('concurrent-worker-pool-service')],
+    steps: [c('race-conditions-and-atomicity'), c('memory-model-and-visibility'), c('locks-deadlocks-and-contention'), c('lock-free-and-compare-and-swap'), c('lock-striping-and-false-sharing'), c('threads-async-and-the-event-loop'), c('structured-concurrency-and-cancellation'), c('thread-pools-and-sizing'), c('producer-consumer-and-bounded-queues'), s('concurrent-worker-pool-service')],
   },
   {
     id: 'trustworthy-tests',
