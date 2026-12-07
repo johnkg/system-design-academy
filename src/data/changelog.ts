@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-23',
+    title: 'Concurrency, four more concepts',
+    items: [
+      { text: 'Four new concurrency concepts: memory model and visibility, lock-free and compare-and-swap, structured concurrency and cancellation, and lock striping and false sharing. Each has a simulation and runs the same in JavaScript, Python and C#.', href: 'concepts/' },
+      { text: 'They are now steps in the path Concurrency without the mystery bugs.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-22',
     title: 'Design patterns, five more',
     items: [

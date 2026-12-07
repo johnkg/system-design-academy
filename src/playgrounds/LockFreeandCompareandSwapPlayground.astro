@@ -1,0 +1,212 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A deterministic scheduler runs every possible interleaving of the threads' steps. It is a model, not real threads: nothing here is random, there is no clock, and no run is a lucky one. A step is one indivisible action; between two steps any other thread that can run may go first.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Shared counter</b>, <b>Lock around read and write</b>, <b>2 threads, 1 increment each</b>. There are <b>2</b> schedules and none is wrong: the second thread waits for the lock, so it never fails and never retries. Switch <b>Method</b> to <b>Compare-and-swap retry loop</b>: <b>6</b> schedules, still <b>0</b> wrong, and in the worst one <b>1</b> swap fails and is retried.</li>
+    <li>Set <b>Size</b> to <b>3 threads, 1 increment each</b>. The CAS loop now has <b>498</b> schedules (the lock has <b>6</b>), all correct, but the worst schedule wastes <b>3</b> failed swaps, and one thread alone loses <b>2</b> times in a row while the others finish. That is lock-free, not wait-free: the system always makes progress, a single thread is not promised it.</li>
+    <li>Set <b>Size</b> to <b>2 threads, 2 increments each</b>: <b>226</b> CAS schedules, still <b>0</b> wrong, worst case <b>3</b> failed swaps. The lock has <b>6</b> schedules and nothing to retry, but it makes the second thread wait while the first holds it.</li>
+    <li>Set <b>Scenario</b> to <b>Stack pop (ABA)</b> with <b>Plain compare-and-swap</b>: there are <b>21</b> schedules and <b>1</b> is wrong (<b>01110</b>). Thread 0 reads top 1, thread 1 pops 1 and 2 and pushes 1 back, and thread 0's swap sees 1 on top, succeeds, and makes the stack point at node 2, which was removed. Switch to <b>Compare-and-swap with a version tag</b>: still <b>21</b> schedules, <b>0</b> wrong, because the version changed and the stale swap fails.</li>
+  </ol>
+  <div class="pg lf" data-lf>
+    <div class="pg-row">
+      <label>Scenario <select class="pg-in" data-scenario><option value="counter" selected>Shared counter</option><option value="stack">Stack pop (ABA)</option></select></label>
+      <label>Method <select class="pg-in" data-variant></select></label>
+      <label>Size <select class="pg-in" data-size></select></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Interleavings explored</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Wrong results</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Failed swaps, worst schedule</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3 data-histtitle>Final values across all schedules</h3>
+      <div class="lf-hist" data-hist></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3 data-tracetitle>First bad schedule</h3>
+      <ol class="pg-log" data-log tabindex="0" aria-label="A schedule, step by step"></ol>
+    </div>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query, formatThousands } from '../playground';
+  type Scenario = 'counter' | 'stack';
+  // One model per scenario, same rules as the code samples. A model is a tiny state machine the scheduler walks.
+  interface Model<S> {
+    threads: number;
+    start: S;
+    ready: (s: S, t: number) => boolean;
+    step: (s: S, t: number) => [S, string];
+    value: (s: S) => number; // the number that is compared with `expected`
+    expected: number;
+    fails: (s: S) => number[];
+  }
+
+  // ---- counter: R read, C compare-and-swap (retry on failure), L lock, W write, U unlock
+  interface CState { shared: number; owner: number; pc: number[]; tmp: number[]; fails: number[] }
+  function counterModel(variant: string, threads: number, iters: number): Model<CState> {
+    const one = variant === 'lock' ? ['L', 'R', 'W', 'U'] : ['R', 'C'];
+    let prog: string[] = [];
+    for (let i = 0; i < iters; i++) prog = prog.concat(one);
+    return {
+      threads,
+      start: { shared: 0, owner: -1, pc: Array(threads).fill(0), tmp: Array(threads).fill(0), fails: Array(threads).fill(0) },
+      ready: (s, t) => s.pc[t] < prog.length && !(prog[s.pc[t]] === 'L' && s.owner !== -1),
+      step: (st, i) => {
+        const s: CState = { shared: st.shared, owner: st.owner, pc: st.pc.slice(), tmp: st.tmp.slice(), fails: st.fails.slice() };
+        const op = prog[s.pc[i]];
+        s.pc[i]++;
+        let say = '';
+        if (op === 'R') { s.tmp[i] = s.shared; say = `reads ${s.shared}`; }
+        else if (op === 'W') { s.shared = s.tmp[i] + 1; say = `writes ${s.shared}`; }
+        else if (op === 'L') { s.owner = i; say = 'takes the lock'; }
+        else if (op === 'U') { s.owner = -1; say = 'releases the lock'; }
+        else if (op === 'C') {
+          if (s.shared === s.tmp[i]) { s.shared = s.tmp[i] + 1; say = `swaps ${s.tmp[i]} for ${s.shared}: ok`; }
+          else { s.pc[i] -= 2; s.fails[i]++; say = `swap fails (it expected ${s.tmp[i]}, found ${s.shared}): retries`; }
+        }
+        return [s, say];
+      },
+      value: (s) => s.shared,
+      expected: threads * iters,
+      fails: (s) => s.fails,
+    };
+  }
+
+  // ---- stack: thread 0 R reads top and its next, C swaps; thread 1 P pops twice, H pushes the first popped node back
+  const ABA = [['R', 'C'], ['P', 'P', 'H']];
+  interface SState { top: number; ver: number; next: number[]; pc: number[]; tmp: number[]; popped: number[]; fails: number[] }
+  const stackLength = (s: SState) => { let n = 0, at = s.top; while (at !== 0 && n < 10) { n++; at = s.next[at]; } return n; };
+  function stackModel(tagged: boolean): Model<SState> {
+    return {
+      threads: 2,
+      start: { top: 1, ver: 0, next: [0, 2, 3, 0], pc: [0, 0], tmp: [0, 0, 0], popped: [], fails: [0, 0] },
+      ready: (s, t) => s.pc[t] < ABA[t].length,
+      step: (st, t) => {
+        const s: SState = { top: st.top, ver: st.ver, next: st.next.slice(), pc: st.pc.slice(), tmp: st.tmp.slice(), popped: st.popped.slice(), fails: st.fails.slice() };
+        const op = ABA[t][s.pc[t]];
+        s.pc[t]++;
+        let say = '';
+        if (op === 'R') { s.tmp = [s.top, s.next[s.top], s.ver]; say = `reads top ${s.top} and remembers its next node ${s.next[s.top]}`; }
+        else if (op === 'C') {
+          if (s.top === s.tmp[0] && (!tagged || s.ver === s.tmp[2])) { s.top = s.tmp[1]; s.ver++; say = `swaps top ${s.tmp[0]} for ${s.top}: ok`; }
+          else { s.pc[t] -= 2; s.fails[t]++; say = `swap fails (it expected top ${s.tmp[0]}${tagged ? ` at version ${s.tmp[2]}` : ''}, found top ${s.top}${tagged ? ` at version ${s.ver}` : ''}): retries`; }
+        }
+        else if (op === 'P') { if (s.top !== 0) { s.popped.push(s.top); say = `pops node ${s.top}`; s.top = s.next[s.top]; s.ver++; } else say = 'finds the stack empty'; }
+        else if (op === 'H') { if (s.popped.length > 0) { const n = s.popped[0]; s.next[n] = s.top; s.top = n; s.ver++; say = `pushes node ${n} back on top`; } }
+        return [s, say];
+      },
+      value: stackLength,
+      expected: 1,
+      fails: (s) => s.fails,
+    };
+  }
+
+  interface Result<S> { total: number; wrong: number; finals: Map<number, number>; worstFails: number; worstOne: number; bad: number[] | null; worst: number[] | null; model: Model<S> }
+  function explore<S>(model: Model<S>): Result<S> {
+    const r: Result<S> = { total: 0, wrong: 0, finals: new Map(), worstFails: 0, worstOne: 0, bad: null, worst: null, model };
+    const trail: number[] = [];
+    const walk = (st: S) => {
+      const ready: number[] = [];
+      for (let t = 0; t < model.threads; t++) if (model.ready(st, t)) ready.push(t);
+      if (ready.length === 0) {
+        r.total++;
+        const v = model.value(st);
+        r.finals.set(v, (r.finals.get(v) ?? 0) + 1);
+        if (v !== model.expected) { r.wrong++; if (!r.bad) r.bad = trail.slice(); }
+        const f = model.fails(st);
+        const sum = f.reduce((a, b) => a + b, 0);
+        if (sum > r.worstFails) { r.worstFails = sum; r.worst = trail.slice(); }
+        r.worstOne = Math.max(r.worstOne, ...f);
+        return;
+      }
+      for (const t of ready) { trail.push(t); walk(model.step(st, t)[0]); trail.pop(); }
+    };
+    walk(model.start);
+    return r;
+  }
+
+  const VARIANTS: Record<Scenario, [string, string][]> = {
+    counter: [['lock', 'Lock around read and write'], ['cas', 'Compare-and-swap retry loop']],
+    stack: [['plain', 'Plain compare-and-swap'], ['tagged', 'Compare-and-swap with a version tag']],
+  };
+  const SIZES: Record<Scenario, [number, number, string][]> = {
+    counter: [[2, 1, '2 threads, 1 increment each'], [3, 1, '3 threads, 1 increment each'], [2, 2, '2 threads, 2 increments each'], [2, 3, '2 threads, 3 increments each']],
+    stack: [[2, 1, 'thread 0 pops once, thread 1 pops twice and pushes back']],
+  };
+  const NAMES = 'ABC';
+
+  document.querySelectorAll<HTMLElement>('[data-lf]').forEach((root) => {
+    const q = query(root);
+    const scenarioEl = q<HTMLSelectElement>('[data-scenario]');
+    const variantEl = q<HTMLSelectElement>('[data-variant]');
+    const sizeEl = q<HTMLSelectElement>('[data-size]');
+    function fill(el: HTMLSelectElement, items: [string, string][]) {
+      const keep = el.value;
+      el.textContent = '';
+      items.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; el.appendChild(o); });
+      if (Array.from(el.options).some((o) => o.value === keep)) el.value = keep;
+    }
+    function fillAll() {
+      const sc = scenarioEl.value as Scenario;
+      fill(variantEl, VARIANTS[sc]);
+      fill(sizeEl, SIZES[sc].map(([t, k, label]) => [`${t},${k}`, label] as [string, string]));
+    }
+    const box = (n: number, good: boolean) => q<HTMLElement>(`[data-b${n}]`).style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+    function run(): Result<CState> | Result<SState> {
+      const [threads, iters] = sizeEl.value.split(',').map(Number);
+      return scenarioEl.value === 'counter' ? explore(counterModel(variantEl.value, threads, iters)) : explore(stackModel(variantEl.value === 'tagged'));
+    }
+    function draw() {
+      const scenario = scenarioEl.value as Scenario;
+      const variant = variantEl.value;
+      const r = run() as Result<unknown>;
+      const m = r.model;
+      q('[data-o1]').textContent = formatThousands(r.total);
+      q('[data-n1]').textContent = variant === 'cas' ? 'more than the lock: every failed swap adds a retry, and so more possible orders' : variant === 'lock' ? 'few: threads cannot mix their steps while one holds the lock' : 'every order in which the two threads\' steps can be mixed';
+      q('[data-o2]').textContent = `${formatThousands(r.wrong)} of ${formatThousands(r.total)}`;
+      q('[data-n2]').textContent = r.wrong === 0 ? 'every schedule ends with the right value' : 'the swap succeeded on a stale picture of the stack, and node 2 is back from the dead';
+      box(2, r.wrong === 0);
+      q('[data-o3]').textContent = String(r.worstFails);
+      q('[data-n3]').textContent = r.worstFails === 0 ? 'nothing to retry: the lock made the other thread wait instead' : `wasted attempts, and one thread alone lost ${r.worstOne} of them`;
+      box(3, r.worstFails === 0);
+      box(1, true);
+      q('[data-histtitle]').textContent = scenario === 'counter' ? 'Final counter values across all schedules' : 'Nodes left on the stack across all schedules';
+      const hist = q('[data-hist]'); hist.textContent = '';
+      const keys = Array.from(r.finals.keys()).sort((a, b) => a - b);
+      const max = Math.max(...r.finals.values());
+      for (const k of keys) {
+        const row = document.createElement('div'); row.className = 'lf-row';
+        const lab = document.createElement('span'); lab.className = 'pg-mono lf-lab'; lab.textContent = String(k);
+        const bar = document.createElement('span'); bar.className = 'lf-bar'; bar.style.width = `${Math.max(2, (r.finals.get(k)! * 100) / max)}%`; bar.style.setProperty('--c', k === m.expected ? 'var(--good)' : 'var(--bad)');
+        const n = document.createElement('span'); n.className = 'pg-note lf-n'; n.textContent = `${formatThousands(r.finals.get(k)!)} schedules${k === m.expected ? ' (right)' : ''}`;
+        row.append(lab, bar, n); hist.appendChild(row);
+      }
+      const log = q('[data-log]'); log.textContent = '';
+      const sched = r.bad ?? r.worst ?? [];
+      const who = (t: number) => (scenario === 'stack' ? String(t) : NAMES[t]);
+      q('[data-tracetitle]').textContent = r.bad ? `First bad schedule: ${r.bad.map(who).join('')}` : r.worstFails > 0 ? 'Schedule with the most failed swaps' : 'First schedule (every schedule ends right)';
+      let st = m.start;
+      const shown = sched.slice(0, 26);
+      for (const t of shown) {
+        const [next, say] = m.step(st, t); st = next;
+        const li = document.createElement('li'); li.textContent = `Thread ${who(t)} ${say}`; log.appendChild(li);
+      }
+      if (sched.length > shown.length) { const li = document.createElement('li'); li.textContent = `... ${sched.length - shown.length} more steps`; log.appendChild(li); }
+      else { const li = document.createElement('li'); li.textContent = `End: the value is ${m.value(st)}, the right answer is ${m.expected}`; log.appendChild(li); }
+    }
+    fillAll();
+    scenarioEl.addEventListener('change', () => { fillAll(); draw(); });
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
+<style is:global>
+  .playground .lf-hist { display: grid; gap: 6px; }
+  .playground .lf-row { display: grid; grid-template-columns: 3.5em 1fr 11em; gap: 8px; align-items: center; }
+  .playground .lf-lab { text-align: right; }
+  .playground .lf-bar { display: block; height: 14px; border-radius: 3px; background: var(--c); }
+  .playground .pg-note, .playground .pg-mono, .playground h3, .playground .how li { overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .playground .lf-row { grid-template-columns: 3em 1fr; } .playground .lf-n { grid-column: 1 / -1; } }
+</style>

@@ -1,0 +1,100 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A fixed calculation, not a benchmark: no real threads run and nothing is timed. It counts how many of 24 keyed operations land on the same stripe, how many threads share a cache line, and how many transfers could deadlock. The same inputs always give the same numbers.">
+  <ol class="how">
+    <li>Start with the defaults: <b>8 stripes</b>, <b>8 threads</b>, <b>8 byte spacing</b>. The 24 keys spread as <b>3,2,2,2,4,4,4,3</b>, so the busiest stripe holds <b>4</b> operations, there are <b>27</b> colliding pairs, and the best-case speedup over one lock is <b>6.00x</b>.</li>
+    <li>Set <b>Stripes</b> to <b>1</b>: it is one global lock, so the busiest holds <b>24</b> and there are <b>276</b> colliding pairs. Set it to <b>16</b>: the busiest is still <b>3</b> with <b>17</b> colliding pairs. More stripes help, but collisions never reach zero.</li>
+    <li>Look at the cache line box with 8 threads and <b>8 byte spacing</b>: all <b>8</b> threads share <b>1</b> line, with a worst-case bound of <b>56,000</b> invalidations. Set <b>Counter spacing</b> to <b>64 bytes (padded)</b>: <b>8</b> lines, <b>0</b> sharing, <b>0</b> invalidations.</li>
+    <li>With <b>8 stripes</b>, the 8 fixed transfers have <b>3</b> deadlock-prone pairs when each locks its stripes in argument order, and <b>0</b> when every transfer locks the lower stripe first.</li>
+  </ol>
+  <div class="pg ls" data-ls>
+    <div class="pg-row">
+      <label>Stripes <select class="pg-in" data-stripes><option value="1">1 (one global lock)</option><option value="2">2</option><option value="4">4</option><option value="8" selected>8</option><option value="16">16</option></select></label>
+      <label>Threads <select class="pg-in" data-threads><option value="2">2</option><option value="4">4</option><option value="8" selected>8</option></select></label>
+      <label>Counter spacing <select class="pg-in" data-stride><option value="8" selected>8 bytes (packed)</option><option value="16">16 bytes</option><option value="32">32 bytes</option><option value="64">64 bytes (padded)</option></select></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Busiest stripe</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Colliding pairs</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Cache lines used</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Deadlock-prone pairs</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3>Operations per stripe (24 keys)</h3>
+      <div class="ls-hist" data-hist></div>
+    </div>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query, formatThousands } from '../playground';
+  const K = 24, N = 1000, LINE = 64;
+  const keys = Array.from({ length: K }, (_, i) => `user:${i + 1}`);
+  // The same hash as the code samples.
+  const hash = (s: string) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 1000003; return h; };
+  const stripeOf = (key: string, stripes: number) => hash(key) % stripes;
+  const hundredths = (n: number) => `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`;
+  const transfers: [string, string][] = [['user:1', 'user:2'], ['user:2', 'user:1'], ['user:3', 'user:9'], ['user:9', 'user:3'], ['user:4', 'user:5'], ['user:5', 'user:6'], ['user:7', 'user:8'], ['user:8', 'user:7']];
+  function deadlockPairs(stripes: number, sorted: boolean) {
+    const order = (t: [string, string]): [number, number] => {
+      const a = stripeOf(t[0], stripes), b = stripeOf(t[1], stripes);
+      return sorted ? [Math.min(a, b), Math.max(a, b)] : [a, b];
+    };
+    let bad = 0;
+    for (let i = 0; i < transfers.length; i++) for (let j = i + 1; j < transfers.length; j++) {
+      const [a1, a2] = order(transfers[i]), [b1, b2] = order(transfers[j]);
+      if (a1 !== a2 && a1 === b2 && a2 === b1) bad++;
+    }
+    return bad;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-ls]').forEach((root) => {
+    const q = query(root);
+    const box = (n: number, good: boolean) => q<HTMLElement>(`[data-b${n}]`).style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+    function draw() {
+      const stripes = Number(q<HTMLSelectElement>('[data-stripes]').value);
+      const threads = Number(q<HTMLSelectElement>('[data-threads]').value);
+      const stride = Number(q<HTMLSelectElement>('[data-stride]').value);
+      const load: number[] = Array(stripes).fill(0);
+      for (const k of keys) load[stripeOf(k, stripes)]++;
+      const busiest = Math.max(...load);
+      let pairs = 0;
+      for (const c of load) pairs += (c * (c - 1)) / 2;
+      q('[data-o1]').textContent = `${busiest} of ${K}`;
+      q('[data-n1]').textContent = `best-case speedup over one lock: ${hundredths(Math.floor((K * 100) / busiest))}x. The busiest stripe sets the pace. Operations per stripe: ${load.join(',')}.`;
+      box(1, busiest <= K / 4);
+      q('[data-o2]').textContent = formatThousands(pairs);
+      q('[data-n2]').textContent = 'pairs of operations that need the same lock and so wait for each other';
+      box(2, pairs < 100);
+      const onLine = new Map<number, number>();
+      for (let t = 0; t < threads; t++) { const line = Math.floor((t * stride) / LINE); onLine.set(line, (onLine.get(line) ?? 0) + 1); }
+      let sharing = 0, inval = 0;
+      for (const c of onLine.values()) if (c > 1) { sharing += c; inval += c * N * (c - 1); }
+      q('[data-o3]').textContent = `${onLine.size} (${sharing} of ${threads} threads share one)`;
+      q('[data-n3]').textContent = `worst-case invalidations with ${formatThousands(N)} writes per thread: ${formatThousands(inval)}. An upper bound from a 64-byte line model, not a measurement.`;
+      box(3, sharing === 0);
+      const naive = deadlockPairs(stripes, false), sorted = deadlockPairs(stripes, true);
+      q('[data-o4]').textContent = `${naive} in argument order, ${sorted} in ascending order`;
+      q('[data-n4]').textContent = 'transfers that lock two stripes; opposite acquisition order on the same two stripes can deadlock';
+      box(4, naive === 0);
+      const hist = q('[data-hist]'); hist.textContent = '';
+      load.forEach((c, i) => {
+        const row = document.createElement('div'); row.className = 'ls-row';
+        const lab = document.createElement('span'); lab.className = 'pg-mono ls-lab'; lab.textContent = String(i);
+        const bar = document.createElement('span'); bar.className = 'ls-bar'; bar.style.width = `${Math.max(2, (c * 100) / busiest)}%`; bar.style.setProperty('--c', c === busiest ? 'var(--bad)' : 'var(--good)');
+        const n = document.createElement('span'); n.className = 'pg-note ls-n'; n.textContent = `${c} operations`;
+        row.append(lab, bar, n); hist.appendChild(row);
+      });
+    }
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
+<style is:global>
+  .playground .pg-note, .playground .pg-mono, .playground h3, .playground .how li { overflow-wrap: anywhere; }
+  .playground .ls-hist { display: grid; gap: 6px; }
+  .playground .ls-row { display: grid; grid-template-columns: 2.5em 1fr 8em; gap: 8px; align-items: center; }
+  .playground .ls-lab { text-align: right; }
+  .playground .ls-bar { display: block; height: 14px; border-radius: 3px; background: var(--c); }
+  @media (max-width: 560px) { .playground .ls-row { grid-template-columns: 2.5em 1fr; } .playground .ls-n { grid-column: 1 / -1; } }
+</style>

@@ -1,0 +1,203 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A deterministic scheduler runs every possible order of the two threads' steps, and every order in which cached writes reach memory. Nothing here is random, and no real threads run: each thread has a small private cache in the model, which is what a real CPU or compiler may do.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Stop flag</b> and <b>Plain variable</b>. The scheduler finds <b>10</b> schedules and <b>5</b> of them contain a stale read: the worker cached <code>stop = false</code>, the main thread's write reached memory, and the worker kept reading its old copy.</li>
+    <li>Set <b>Protection</b> to <b>Volatile</b>: <b>4</b> schedules remain and none is stale, because every read goes to memory. <b>Lock around each access</b> gives <b>8</b> schedules and none is stale either.</li>
+    <li>Set <b>Scenario</b> to <b>Publish data with a ready flag</b> and <b>Protection</b> back to <b>Plain variable</b>: <b>16</b> schedules and <b>1</b> is bad. The flag reaches memory before the data, so the reader sees ready but reads 0. With <b>Volatile</b> there are <b>7</b> schedules and none is bad.</li>
+    <li>Set <b>Scenario</b> to <b>Double-checked locking</b> and <b>Protection</b> to <b>Plain variable</b>: the writer holds a lock, but the reader's fast path does not. <b>50</b> schedules and <b>2</b> are bad. <b>Volatile</b> on the instance field fixes it (<b>13</b> schedules, none bad).</li>
+  </ol>
+  <div class="pg mm" data-mm>
+    <div class="pg-row">
+      <label>Scenario <select class="pg-in" data-scenario>
+        <option value="stop" selected>Stop flag</option>
+        <option value="publish">Publish data with a ready flag</option>
+        <option value="dcl">Double-checked locking</option>
+      </select></label>
+      <label>Protection <select class="pg-in" data-variant>
+        <option value="plain" selected>Plain variable</option>
+        <option value="volatile">Volatile</option>
+        <option value="lock">Lock around each access</option>
+      </select></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Schedules explored</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Bad schedules</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Share that is bad</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3>Results across all schedules</h3>
+      <div class="mm-hist" data-hist></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3 data-tracetitle>First bad schedule</h3>
+      <ol class="pg-log" data-log tabindex="0" aria-label="A schedule, step by step"></ol>
+    </div>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query, formatThousands } from '../playground';
+  type Scenario = 'stop' | 'publish' | 'dcl';
+  type Op = [string, number?, number?];
+  interface State { mem: number[]; owner: number; pc: number[]; cache: number[][]; pend: boolean[][]; stale: number; out: number }
+  const L: Op = ['L'], U: Op = ['U'];
+  const READER: Record<string, Op[]> = { plain: [['rZ', 0], ['r', 1]], volatile: [['qZ', 0], ['r', 1]], lock: [L, ['rZ', 0], ['r', 1], U] };
+  const SCENARIOS: Record<Scenario, { main: Record<string, Op[]>; other: Record<string, Op[]> }> = {
+    stop: {
+      main: { plain: [['w', 0, 1]], volatile: [['v', 0, 1]], lock: [L, ['w', 0, 1], U] },
+      other: { plain: [['rE', 0], ['rE', 0], ['rE', 0]], volatile: [['qE', 0], ['qE', 0], ['qE', 0]], lock: [L, ['rE', 0], U, L, ['rE', 0], U, L, ['rE', 0], U] },
+    },
+    publish: {
+      main: { plain: [['w', 1, 42], ['w', 0, 1]], volatile: [['w', 1, 42], ['v', 0, 1]], lock: [L, ['w', 1, 42], ['w', 0, 1], U] },
+      other: READER,
+    },
+    dcl: {
+      main: { plain: [L, ['w', 1, 42], ['w', 0, 1], U], volatile: [L, ['w', 1, 42], ['v', 0, 1], U], lock: [L, ['w', 1, 42], ['w', 0, 1], U] },
+      other: READER,
+    },
+  };
+  // Names for the threads, the flag and the data in each scenario.
+  const WORDS: Record<Scenario, { threads: string[]; vars: string[] }> = {
+    stop: { threads: ['Main thread', 'Worker'], vars: ['stop', 'data'] },
+    publish: { threads: ['Writer', 'Reader'], vars: ['ready', 'data'] },
+    dcl: { threads: ['Initializing thread', 'Other thread'], vars: ['instance', 'fields'] },
+  };
+
+  const clone = (st: State): State => ({ mem: st.mem.slice(), owner: st.owner, pc: st.pc.slice(), cache: st.cache.map((c) => c.slice()), pend: st.pend.map((p) => p.slice()), stale: st.stale, out: st.out });
+  const runnable = (st: State, progs: Op[][], i: number) => st.pc[i] < progs[i].length && !(progs[i][st.pc[i]][0] === 'L' && st.owner !== -1);
+  function flushAll(s: State, i: number) { for (let x = 0; x < 2; x++) if (s.pend[i][x]) { s.mem[x] = s.cache[i][x]; s.pend[i][x] = false; } }
+
+  // The same model as the code samples. Returns the new state and a plain-English line for the step.
+  function step(st: State, progs: Op[][], i: number, vars: string[]): [State, string] {
+    const s = clone(st);
+    const [kind, x = 0, val = 0] = progs[i][s.pc[i]];
+    s.pc[i]++;
+    let say = '';
+    if (kind === 'L') { s.owner = i; s.cache[i] = [-1, -1]; say = 'takes the lock and empties its cache, so its next reads come from memory'; }
+    else if (kind === 'U') { flushAll(s, i); s.owner = -1; say = 'releases the lock: every write it made reaches memory first'; }
+    else if (kind === 'w') { s.cache[i][x] = val; s.pend[i][x] = true; say = `writes ${vars[x]} = ${val} into its own cache only`; }
+    else if (kind === 'v') { s.cache[i][x] = val; s.pend[i][x] = true; flushAll(s, i); say = `volatile write ${vars[x]} = ${val}: it and every earlier write reach memory at once`; }
+    else {
+      const fresh = kind[0] === 'q' || s.cache[i][x] === -1;
+      if (fresh) s.cache[i][x] = s.mem[x];
+      const v = s.cache[i][x];
+      const stale = v !== s.mem[x];
+      if (stale) s.stale++;
+      if (x === 1) s.out = v;
+      say = `reads ${vars[x]} = ${v} ${fresh ? 'from memory' : 'from its cached copy'}${stale ? ` (stale: memory holds ${s.mem[x]})` : ''}`;
+      if ((kind[1] === 'E' && v === 1) || (kind[1] === 'Z' && v === 0)) {
+        s.pc[i] = progs[i].length; if (s.owner === i) s.owner = -1;
+        say += v === 1 ? ' and stops' : ' and takes the safe path (not ready yet)';
+      }
+    }
+    return [s, say];
+  }
+  function flush(st: State, i: number, x: number, vars: string[]): [State, string] {
+    const s = clone(st);
+    s.mem[x] = s.cache[i][x]; s.pend[i][x] = false;
+    return [s, `memory receives ${vars[x]} = ${s.mem[x]} from its cache`];
+  }
+  const outcome = (scenario: Scenario, st: State) => scenario === 'stop' ? st.stale : st.out === -1 ? 0 : st.out === 42 ? 1 : 2;
+  const isBad = (scenario: Scenario, o: number) => scenario === 'stop' ? o > 0 : o === 2;
+
+  type Move = [number, number];
+  interface Result { total: number; bad: number; example: Move[] | null; finals: Map<number, number>; progs: Op[][]; start: State }
+  function explore(scenario: Scenario, variant: string): Result {
+    const progs = [SCENARIOS[scenario].main[variant], SCENARIOS[scenario].other[variant]];
+    const vars = WORDS[scenario].vars;
+    const start: State = { mem: [0, 0], owner: -1, pc: [0, 0], cache: [[-1, -1], [-1, -1]], pend: [[false, false], [false, false]], stale: 0, out: -1 };
+    const r: Result = { total: 0, bad: 0, example: null, finals: new Map(), progs, start };
+    const trail: Move[] = [];
+    const movesOf = (st: State): Move[] => {
+      const moves: Move[] = [];
+      for (let i = 0; i < 2; i++) if (runnable(st, progs, i)) moves.push([i, -1]);
+      for (let i = 0; i < 2; i++) for (let x = 0; x < 2; x++) if (st.pend[i][x]) moves.push([i, x]);
+      return moves;
+    };
+    const apply = (st: State, [i, x]: Move) => (x === -1 ? step(st, progs, i, vars) : flush(st, i, x, vars))[0];
+    const walk = (st: State) => {
+      const moves = movesOf(st);
+      if (moves.length === 0) {
+        r.total++;
+        const o = outcome(scenario, st);
+        r.finals.set(o, (r.finals.get(o) ?? 0) + 1);
+        if (isBad(scenario, o)) { r.bad++; if (!r.example) r.example = trail.slice(); }
+        return;
+      }
+      for (const m of moves) { trail.push(m); walk(apply(st, m)); trail.pop(); }
+    };
+    walk(start);
+    return r;
+  }
+  // The first schedule the walk reaches, used when no schedule is bad.
+  function firstSchedule(r: Result): Move[] {
+    const s: Move[] = []; let st = r.start;
+    for (;;) {
+      const moves: Move[] = [];
+      for (let i = 0; i < 2; i++) if (runnable(st, r.progs, i)) moves.push([i, -1]);
+      for (let i = 0; i < 2; i++) for (let x = 0; x < 2; x++) if (st.pend[i][x]) moves.push([i, x]);
+      if (!moves.length) return s;
+      s.push(moves[0]); st = moves[0][1] === -1 ? step(st, r.progs, moves[0][0], ['', ''])[0] : flush(st, moves[0][0], moves[0][1], ['', ''])[0];
+    }
+  }
+
+  const LABELS: Record<Scenario, (k: number) => string> = {
+    stop: (k) => (k === 0 ? 'no stale read' : `${k} stale read${k > 1 ? 's' : ''}`),
+    publish: (k) => ['reader saw nothing yet', 'reader saw ready and the data (42)', 'reader saw ready but data 0'][k],
+    dcl: (k) => ['other thread saw no instance yet', 'other thread saw the instance and its fields (42)', 'other thread saw the instance but fields 0'][k],
+  };
+
+  document.querySelectorAll<HTMLElement>('[data-mm]').forEach((root) => {
+    const q = query(root);
+    const box = (n: number, good: boolean) => q<HTMLElement>(`[data-b${n}]`).style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+    function draw() {
+      const scenario = q<HTMLSelectElement>('[data-scenario]').value as Scenario;
+      const variant = q<HTMLSelectElement>('[data-variant]').value;
+      const r = explore(scenario, variant);
+      const words = WORDS[scenario];
+      q('[data-o1]').textContent = formatThousands(r.total);
+      q('[data-n1]').textContent = 'every order of the threads\' steps, including every order in which cached writes reach memory';
+      q('[data-o2]').textContent = `${formatThousands(r.bad)} of ${formatThousands(r.total)}`;
+      q('[data-n2]').textContent = r.bad === 0 ? 'no schedule reads a stale or half-published value' : scenario === 'stop' ? 'these contain a read of a value memory had already replaced' : 'these see the flag but not the data it announces';
+      box(2, r.bad === 0);
+      q('[data-o3]').textContent = `${Math.round((r.bad * 100) / r.total)}%`;
+      q('[data-n3]').textContent = r.bad === 0 ? 'the protection removes the bad orders' : 'a test that runs one schedule would usually pass';
+      box(3, r.bad === 0);
+      box(1, true);
+      const hist = q('[data-hist]'); hist.textContent = '';
+      const keys = Array.from(r.finals.keys()).sort((a, b) => a - b);
+      const max = Math.max(...r.finals.values());
+      for (const k of keys) {
+        const good = !isBad(scenario, k);
+        const row = document.createElement('div'); row.className = 'mm-row';
+        const lab = document.createElement('span'); lab.className = 'pg-mono mm-lab'; lab.textContent = LABELS[scenario](k);
+        const bar = document.createElement('span'); bar.className = 'mm-bar'; bar.style.width = `${Math.max(2, (r.finals.get(k)! * 100) / max)}%`; bar.style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+        const n = document.createElement('span'); n.className = 'pg-note mm-n'; n.textContent = `${formatThousands(r.finals.get(k)!)} schedules${good ? '' : ' (bad)'}`;
+        row.append(lab, bar, n); hist.appendChild(row);
+      }
+      const log = q('[data-log]'); log.textContent = '';
+      const sched = r.example ?? firstSchedule(r);
+      const name = (m: Move) => (m[1] === -1 ? 'AB'[m[0]] : 'fd'[m[1]]);
+      q('[data-tracetitle]').textContent = r.example ? `First bad schedule: ${sched.map(name).join('')}` : 'First schedule (no schedule is bad)';
+      let st = r.start;
+      const vars = words.vars;
+      for (const m of sched.slice(0, 26)) {
+        const [next, say] = m[1] === -1 ? step(st, r.progs, m[0], vars) : flush(st, m[0], m[1], vars); st = next;
+        const li = document.createElement('li'); li.textContent = m[1] === -1 ? `${words.threads[m[0]]} ${say}` : `${words.threads[m[0]]}'s write: ${say}`; log.appendChild(li);
+      }
+      if (sched.length > 26) { const li = document.createElement('li'); li.textContent = `... ${sched.length - 26} more steps`; log.appendChild(li); }
+      else { const li = document.createElement('li'); li.textContent = `End: ${LABELS[scenario](outcome(scenario, st))}`; log.appendChild(li); }
+    }
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
+<style is:global>
+  .playground .pg-note, .playground .pg-mono, .playground h3, .playground .how li { overflow-wrap: anywhere; }
+  .playground .mm-hist { display: grid; gap: 6px; }
+  .playground .mm-row { display: grid; grid-template-columns: 14em 1fr 9em; gap: 8px; align-items: center; }
+  .playground .mm-bar { display: block; height: 14px; border-radius: 3px; background: var(--c); }
+  @media (max-width: 560px) { .playground .mm-row { grid-template-columns: 1fr; gap: 2px; } }
+  .playground label, .playground select.pg-in { max-width: 100%; }
+</style>
