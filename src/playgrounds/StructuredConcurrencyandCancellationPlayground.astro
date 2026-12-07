@@ -1,0 +1,107 @@
+---
+import PlaygroundShell from '../components/PlaygroundShell.astro';
+---
+<PlaygroundShell title="Simulate it" hint="A parent starts three child tasks on a virtual clock: plain numbers, no real timers, so nothing here is random and every run gives the same answer. Each task is a list of steps, and the end of a step is an await point where it may check the cancel token.">
+  <ol class="how">
+    <li>Start with the defaults: <b>Orders fails at 50, no deadline</b> and <b>Fire and forget</b>. The parent stops waiting at <b>50</b> and moves on, but the other tasks keep going until <b>160</b>: <b>120</b> ms of orphan work that nobody is waiting for.</li>
+    <li>Set <b>Parent style</b> to <b>Scope, tasks never check</b>. Now the parent waits for every child, so there is <b>0</b> orphan work, but it exits at <b>160</b> and <b>120</b> ms of work still ran after the failure.</li>
+    <li>Set <b>Parent style</b> to <b>Scope with cancel checks</b>. Profile is on its last step, which has no later await point, so it finishes at 60. Recs notices at its next await point (80), runs 10 ms of cleanup and ends at <b>90</b>: the scope exits at <b>90</b> with <b>40</b> ms of work after the failure and <b>1</b> task cancelled.</li>
+    <li>Set <b>Situation</b> to <b>Orders fails at 50, deadline 40</b> with <b>Fire and forget</b>: <b>150</b> ms of orphan work and <b>1</b> unseen error, because the parent left before orders failed. Switch to <b>Scope with cancel checks</b>: exit at <b>50</b>, <b>2</b> tasks cancelled and nothing leaked.</li>
+  </ol>
+  <div class="pg sc" data-sc>
+    <div class="pg-row">
+      <label>Situation <select class="pg-in" data-situation>
+        <option value="f50" selected>Orders fails at 50, no deadline</option>
+        <option value="d100">Nothing fails, deadline 100</option>
+        <option value="f50d40">Orders fails at 50, deadline 40</option>
+        <option value="none">Nothing fails, no deadline</option>
+      </select></label>
+      <label>Parent style <select class="pg-in" data-mode>
+        <option value="loose" selected>Fire and forget</option>
+        <option value="scope">Scope, tasks never check</option>
+        <option value="checked">Scope with cancel checks</option>
+      </select></label>
+    </div>
+    <div class="pg-grid">
+      <div class="pg-box" data-b1><h3>Parent exits at</h3><span class="pg-mono" data-o1></span><span class="pg-note" data-n1></span></div>
+      <div class="pg-box" data-b2><h3>Orphan work</h3><span class="pg-mono" data-o2></span><span class="pg-note" data-n2></span></div>
+      <div class="pg-box" data-b3><h3>Work after the stop signal</h3><span class="pg-mono" data-o3></span><span class="pg-note" data-n3></span></div>
+      <div class="pg-box" data-b4><h3>Cancelled and unseen errors</h3><span class="pg-mono" data-o4></span><span class="pg-note" data-n4></span></div>
+    </div>
+    <div class="pg-box" style="--c: var(--border)">
+      <h3>Each task on the virtual clock</h3>
+      <ol class="pg-log" data-log tabindex="0" aria-label="What each task did, in virtual milliseconds"></ol>
+    </div>
+  </div>
+</PlaygroundShell>
+<script>
+  import { query } from '../playground';
+  const CLEANUP = 10;
+  const NONE = 1000000;
+  const TASKS = [
+    { name: 'profile', steps: [20, 20, 20], fails: false },
+    { name: 'orders', steps: [25, 25], fails: true },
+    { name: 'recs', steps: [40, 40, 40, 40], fails: false },
+  ];
+  const SITUATIONS: Record<string, [boolean, number]> = { f50: [true, NONE], d100: [false, 100], f50d40: [true, 40], none: [false, NONE] };
+
+  // The same model as the code samples.
+  function simulate(mode: string, fail: boolean, deadline: number) {
+    const total = (s: number[]) => s.reduce((a, b) => a + b, 0);
+    const failAt = fail ? total(TASKS[1].steps) : NONE;
+    const signal = Math.min(failAt, deadline);
+    const rows = TASKS.map((t) => {
+      const ends: number[] = [];
+      t.steps.reduce((acc, s) => { ends.push(acc + s); return acc + s; }, 0);
+      let workEnd = total(t.steps), status = t.fails && fail ? 'failed' : 'done';
+      if (mode === 'checked') {
+        for (let k = 0; k < ends.length - 1; k++) if (ends[k] >= signal) { workEnd = ends[k]; status = 'cancelled'; break; }
+      }
+      return { name: t.name, workEnd, status, end: status === 'cancelled' ? workEnd + CLEANUP : workEnd };
+    });
+    const lastEnd = Math.max(...rows.map((r) => r.end));
+    const exit = mode === 'loose' && signal !== NONE ? signal : lastEnd;
+    let orphan = 0, unseen = 0, wasted = 0;
+    for (const r of rows) {
+      if (mode === 'loose') { orphan += Math.max(0, r.workEnd - exit); if (r.status === 'failed' && r.end > exit) unseen++; }
+      if (signal !== NONE) wasted += Math.max(0, r.workEnd - signal);
+    }
+    return { rows, exit, lastEnd, orphan, wasted, signal, cancelled: rows.filter((r) => r.status === 'cancelled').length, unseen };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-sc]').forEach((root) => {
+    const q = query(root);
+    const box = (n: number, good: boolean) => q<HTMLElement>(`[data-b${n}]`).style.setProperty('--c', good ? 'var(--good)' : 'var(--bad)');
+    function draw() {
+      const mode = q<HTMLSelectElement>('[data-mode]').value;
+      const [fail, deadline] = SITUATIONS[q<HTMLSelectElement>('[data-situation]').value];
+      const r = simulate(mode, fail, deadline);
+      q('[data-o1]').textContent = String(r.exit);
+      q('[data-n1]').textContent = mode === 'loose' ? (r.signal === NONE ? 'the parent waited for the last task' : 'the parent left as soon as it failed or timed out') : 'the scope leaves only when every child has ended, cleanup included';
+      box(1, true);
+      q('[data-o2]').textContent = `${r.orphan} ms`;
+      q('[data-n2]').textContent = r.orphan === 0 ? 'no task outlives its parent' : 'work still running after the parent has gone, with no one to use the result';
+      box(2, r.orphan === 0);
+      q('[data-o3]').textContent = `${r.wasted} ms`;
+      q('[data-n3]').textContent = r.signal === NONE ? 'no failure or deadline, so nothing needed to stop' : mode === 'checked' ? 'work done before each task reached an await point where it saw the token' : 'work done after the parent already knew the result was no longer wanted';
+      box(3, r.wasted === 0 || mode === 'checked');
+      q('[data-o4]').textContent = `${r.cancelled} and ${r.unseen}`;
+      q('[data-n4]').textContent = r.unseen > 0 ? 'a task failed after the parent had left, so its error was seen by no one' : r.cancelled > 0 ? 'cancelled tasks ran their cleanup before the scope ended' : 'every error reaches the parent';
+      box(4, r.unseen === 0);
+      const log = q('[data-log]'); log.textContent = '';
+      for (const t of r.rows) {
+        const li = document.createElement('li');
+        const cleanup = t.status === 'cancelled' ? `, cancelled at its await point, cleanup until ${t.end}` : '';
+        const beyond = t.end > r.exit ? ' (after the parent had left)' : '';
+        li.textContent = `${t.name}: works from 0 to ${t.workEnd}${cleanup}, ${t.status === 'cancelled' ? 'ended' : t.status} at ${t.end}${beyond}`;
+        log.appendChild(li);
+      }
+      const li = document.createElement('li'); li.textContent = `Parent exits at ${r.exit}, the last piece of work ends at ${r.lastEnd}`; log.appendChild(li);
+    }
+    root.addEventListener('change', draw);
+    draw();
+  });
+</script>
+<style is:global>
+  .playground .pg-note, .playground .pg-mono, .playground h3, .playground .how li { overflow-wrap: anywhere; }
+</style>

@@ -1,0 +1,147 @@
+{
+  "name": "Lock Striping and False Sharing",
+  "area": "concurrency",
+  "difficulty": "advanced",
+  "intent": "Reduce contention on a shared structure by splitting one lock into several (striping) or one counter into per-thread pieces, and understand false sharing, where unrelated variables slow each other down because they sit on the same cache line.",
+  "scenario": "24 operations on 24 different keys arrive at once. With one lock they run one after another; with N locks chosen by hash of the key, only operations that land on the same stripe wait. Then 8 threads count 1000 increments each, first into one shared cell and then into per-thread cells that are combined at the end. Everything is counted, never timed: no real threads run.",
+  "problem": "One lock around a shared map or counter is correct but serial: every thread waits for every other, even when they touch different keys. Splitting the state to give threads independent work helps, but the fix has its own costs: operations that span the whole structure (size, resize, a transfer between two keys) need several locks, and independent variables that happen to share a cache line can slow each other down even though no data is shared.",
+  "howItWorks": [
+    {
+      "title": "One global lock is simple and serial",
+      "text": "A single lock makes every operation wait for every other one, whichever key it touches. It is correct and easy to reason about. If 24 operations arrive together, the work takes 24 steps in a row. The lock becomes the bottleneck only when the critical section is hot (many threads, frequent operations); for a lightly used structure it costs almost nothing, and then it is the right choice."
+    },
+    {
+      "title": "Stripe the lock by hash of the key",
+      "text": "Keep N locks and let hash(key) % N choose which one guards a key. Two operations on keys in different stripes run in parallel; two in the same stripe still wait. This is the idea behind the segments of the old Java ConcurrentHashMap and the lock array inside C# ConcurrentDictionary. In the simulation's fixed 24 keys, 1 stripe gives a busiest stripe of 24, 4 stripes give 7, 8 give 4, and 16 give 3. Collisions fall but do not reach zero, because hashing spreads keys unevenly."
+    },
+    {
+      "title": "Shard a counter per thread, then combine",
+      "text": "A hot counter is a single value that every thread writes. Give each thread (or each stripe) its own cell, let it add only to its own cell, and add the cells together when someone reads. In the simulation 8 threads make 8000 increments with 0 writes to a shared cell and 8 reads at the end. The price is the read: the total is a sum of 8 cells read one after another, so it is not a single instant unless you stop the writers. Java's LongAdder works this way."
+    },
+    {
+      "title": "False sharing: no shared data, still shared cost",
+      "text": "A processor moves memory in cache lines (commonly 64 bytes, though some chips use 128). If two threads write different variables that sit on the same line, each write invalidates the other core's copy, and the line bounces between cores. Eight 8-byte counters packed side by side fit in one line: all 8 threads share it. Spacing them 64 bytes apart (padding) puts each on its own line and removes the sharing. The simulation counts lines and a worst-case invalidation bound; it does not measure anything."
+    },
+    {
+      "title": "Operations that span stripes cost more",
+      "text": "size() or iteration must see every stripe, so it takes all N locks (or accepts an approximate answer). A transfer between two keys needs two stripes. If one thread locks stripe 2 then 5 while another locks 5 then 2, they can deadlock. The standard fix is a fixed global order, such as ascending stripe index. In the simulation's 8 transfers, locking in argument order leaves 3 deadlock-prone pairs and ascending order leaves 0. Resizing the stripe array is the hardest case: it must hold every lock, which is why many designs fix the stripe count up front."
+    }
+  ],
+  "pros": [
+    "Operations on different stripes run in parallel, so throughput can rise with the number of cores",
+    "Per-thread counter cells remove writes to a shared location, and so the cache-line fight over it",
+    "Padding hot per-thread variables onto their own cache lines removes false sharing with a small memory cost",
+    "Striping keeps each critical section as simple as before: the code under each lock does not change"
+  ],
+  "cons": [
+    "Whole-structure operations (size, iteration, resize) must take every lock, or return an approximate answer",
+    "Operations that touch two keys need two locks, so you need a fixed lock order to avoid deadlock",
+    "A sharded counter read is a sum of separate reads, not a snapshot of one instant",
+    "Hash skew can leave one stripe hot, so extra stripes give less than the ideal speedup",
+    "Padding wastes memory (64 bytes for an 8-byte counter) and depends on the line size of the hardware"
+  ],
+  "whenToUse": [
+    "A shared map or cache where many threads touch mostly different keys and the lock is measured to be hot",
+    "A write-heavy counter or metric that many threads increment and few threads read",
+    "Per-thread state placed in an array, where neighbouring slots are written by different cores"
+  ],
+  "whenNotToUse": [
+    "A lightly used structure: one lock is simpler and the contention you are fixing does not exist",
+    "When the slow part is the work inside the critical section: shorten that first, or move the slow call out of the lock",
+    "Code where size, snapshots or multi-key transactions are the common operation: striping makes those the expensive path",
+    "Optimising for false sharing without a profile: padding everything wastes memory and may change nothing"
+  ],
+  "pitfalls": [
+    "Reading a sharded counter while writers run and treating the sum as exact at one moment",
+    "Taking stripe locks in argument order for a two-key operation, so two opposite transfers deadlock",
+    "Choosing a stripe by something other than the key's hash, so the same key can land on two different locks",
+    "Assuming more stripes always help: past the number of active threads the extra locks add memory and make size() slower",
+    "Calling a striped map thread-safe and then doing check-then-act on it: get then put is two operations, and needs one atomic call or a lock",
+    "In Python, expecting striping to speed up pure-Python CPU work: the global interpreter lock still lets only one thread run bytecode at a time in the standard build",
+    "In JavaScript, adding locks for ordinary code: one thread runs your code, so the issue is order across await, and only worker threads with shared memory need atomics"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "locks-deadlocks-and-contention"
+    },
+    {
+      "kind": "concept",
+      "slug": "race-conditions-and-atomicity"
+    },
+    {
+      "kind": "concept",
+      "slug": "hash-tables-and-worst-case"
+    },
+    {
+      "kind": "concept",
+      "slug": "threads-async-and-the-event-loop"
+    },
+    {
+      "kind": "pattern",
+      "slug": "read-write-lock"
+    }
+  ],
+  "roles": [
+    {
+      "id": "caller",
+      "label": "Callers",
+      "description": "Threads that issue operations on keys at the same time."
+    },
+    {
+      "id": "hasher",
+      "label": "Stripe chooser",
+      "description": "Computes hash(key) % N to pick the lock that guards a key."
+    },
+    {
+      "id": "stripe",
+      "label": "Stripe lock",
+      "description": "One of N locks, each guarding the keys that hash to it."
+    },
+    {
+      "id": "cells",
+      "label": "Counter cells",
+      "description": "Per-thread counter slots that are added together when read."
+    },
+    {
+      "id": "line",
+      "label": "Cache line",
+      "description": "The block of memory (often 64 bytes) that cores move between their caches as a unit."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "A map guarded by one lock is hot: threads mostly touch different keys but spend their time waiting. What does lock striping change?",
+      "options": [
+        "Operations on keys in different stripes can run at once; only same-stripe operations still wait.",
+        "Every operation runs at the same speed as before, but the lock is released a little sooner after each one.",
+        "Keys are stored on several machines, so each lock only ever has to guard one machine's data.",
+        "Reads no longer need any lock, because each stripe keeps its own private copy of the whole map."
+      ],
+      "answer": 0,
+      "explanation": "Striping replaces one lock with N and picks the lock by hash of the key. Different stripes proceed in parallel. Same-stripe operations still serialize, so the gain is limited by how evenly the keys spread."
+    },
+    {
+      "question": "Eight threads each increment their own counter, and the eight 8-byte counters sit next to each other in one array. The code is correct, but it is slower than expected. What is the most likely cause?",
+      "options": [
+        "Counters in an array must be locked, and the lock is the cost.",
+        "All eight counters share one cache line, so every write invalidates the other cores' copies.",
+        "Eight threads is more than a processor can run, so the extra threads wait for a free core.",
+        "Integers stored in arrays are copied on every write, which is slower than a separate variable."
+      ],
+      "answer": 1,
+      "explanation": "The threads share no data, but 8 times 8 bytes is 64 bytes, a typical cache line. Each write forces the other cores to reload the line. Padding each counter to its own line removes the effect."
+    },
+    {
+      "question": "A striped map with 8 locks adds a transfer between two keys. Two opposite transfers sometimes hang forever. What is the usual fix?",
+      "options": [
+        "Retry any transfer that takes more than a moment, since the hang is only a slow lock.",
+        "Replace the 8 stripes with one global lock for every operation on the map.",
+        "Always take the two locks in a fixed order, such as the lower stripe index first.",
+        "Have each transfer release its first lock before it asks for the second one."
+      ],
+      "answer": 2,
+      "explanation": "Two threads holding one lock each and waiting for the other's is a deadlock. A fixed global order means no cycle can form. Releasing the first lock early breaks atomicity, and a single global lock throws away the benefit of striping."
+    }
+  ]
+}
