@@ -1,0 +1,95 @@
+{
+  "name": "Structured Concurrency and Cancellation",
+  "area": "concurrency",
+  "difficulty": "intermediate",
+  "intent": "Tie the lifetime of every background task to a parent scope, so work cannot outlive the code that wanted it, and stop that work cooperatively when the parent fails or runs out of time.",
+  "scenario": "A page request starts three tasks: profile (60 virtual ms of work), orders (50, and it fails) and recs (160). A deterministic simulation on a virtual clock compares a parent that fires the tasks and forgets them, a scope that waits but whose tasks never check for cancellation, and a scope whose tasks check a cancel token at every await point. No real timers are used, so every run prints the same numbers.",
+  "problem": "Starting a task and moving on (fire and forget) leaves nobody responsible for it. If the parent fails or gives up, the task keeps running: it holds connections and memory, its result is thrown away, and if it fails nobody sees the error. These leaked tasks pile up under load and show up as mystery CPU use, stuck shutdowns and logs full of errors that belong to requests that ended long ago.",
+  "howItWorks": [
+    { "title": "A scope owns its children", "text": "In structured concurrency a task can only be started inside a scope (a nursery in Trio, a task group in Python, a coroutine scope in Kotlin), and the scope does not finish until every child has finished. Task lifetimes then nest like function calls: a child can never outlive the block that started it. The simulation's scope styles show the effect: the parent exits only when the last child has ended." },
+    { "title": "Fire and forget leaks work and errors", "text": "Unstructured code starts a task and returns. When the parent fails or times out, the children are still running: that is orphan work, and in the simulation it is 120 virtual ms in the first case. A child that fails after the parent has left has no one to report to, so its error is lost or ends up in a global handler far from the request that caused it." },
+    { "title": "Cancellation is cooperative", "text": "Cancelling a task does not stop it on the spot. The runtime sets a signal (a token, or an exception thrown at the next await), and the task has to notice. A task only notices at an await point or when it checks the token itself, so a long step with no check runs to its end. The simulation shows both: a task in the middle of a step finishes that step first, and a task on its last step finishes normally." },
+    { "title": "One failure cancels the siblings", "text": "When one child fails, the scope cancels the others, waits for them to stop, and then raises the error to the parent. Without that, a failed request would still pay for the siblings' work. With a scope, the cost of a failure is bounded by how long siblings take to reach their next await point plus their cleanup." },
+    { "title": "Cleanup must run on cancel", "text": "A cancelled task should release what it holds: close the connection, release the lock, roll back the partial write. Put that in a finally block (or a using block, or the language's equivalent) so it runs on every exit path. Cleanup takes time and the scope waits for it, which is why the simulation exits at 90 and not at 80. Cleanup that itself awaits something unbounded can hang the scope, so keep it short and bound it." },
+    { "title": "Deadlines travel with the scope", "text": "A timeout can be an absolute deadline that goes into the scope, so every child sees the same cutoff and the remaining time shrinks as it goes down the call chain (see timeouts and deadlines). When the deadline passes, the scope cancels its children the same way a failure does. A bare timeout around a fire-and-forget call only stops the caller from waiting: the work behind it still runs." },
+    { "title": "What each language gives you", "text": "Python 3.11 added asyncio.TaskGroup, a real scope that cancels siblings on the first failure and raises an ExceptionGroup. C# has no scope type: you pass a CancellationToken down every call, create one CancellationTokenSource per group, and await all children yourself (Task.WhenAll). JavaScript has no built-in task scope either: AbortController and AbortSignal carry the cancel signal, and you write a small helper that waits for every child and aborts the shared signal on the first failure, as the code sample does. In each case, cancellation still only takes effect where the code awaits or checks the token." }
+  ],
+  "pros": [
+    "No task outlives its parent, so there are no leaked tasks or orphan work to chase",
+    "Errors always reach a parent that can handle them instead of vanishing",
+    "A failure or a deadline stops the siblings, so wasted work is bounded",
+    "Cleanup has a defined place and time, because the scope waits for it"
+  ],
+  "cons": [
+    "The parent waits for slow children, so one task that ignores cancellation delays everything",
+    "Cancellation only lands at await points, so a long CPU-bound step cannot be interrupted",
+    "A token has to be passed through every call that might block, which adds noise to signatures",
+    "Work that must outlive the request (sending an email, a background import) does not fit inside a request scope"
+  ],
+  "whenToUse": [
+    "Fan-out inside one request: start several calls, need all of them, and want the rest to stop if one fails",
+    "Any work that is only useful while its caller is still waiting for the result",
+    "Servers that must shut down cleanly, because every running task has a parent that can cancel it"
+  ],
+  "whenNotToUse": [
+    "Work that must finish even if the caller leaves: hand it to a queue or a job runner instead of a request scope",
+    "Cancelling a step that cannot be undone half-way, unless it is idempotent or protected from cancellation",
+    "A single call with no children: a plain timeout or deadline on that call is enough"
+  ],
+  "pitfalls": [
+    "Swallowing the cancellation signal: catching a broad exception (including Python's CancelledError or C#'s OperationCanceledException) and carrying on makes the task unstoppable",
+    "Long steps with no await or token check: the task cannot see the cancel until the step ends, so the scope waits",
+    "Cleanup that awaits something unbounded, so a cancelled task never finishes and the scope hangs",
+    "Starting a task outside any scope 'just this once' (asyncio.create_task with no reference kept, a bare Task.Run, a promise nobody awaits): that is fire and forget again, and Python may even garbage-collect the task",
+    "Treating a timeout as cancellation: a timeout that only stops the caller from waiting leaves the work running",
+    "Cancelling work that has side effects already half done, such as a payment call, without an idempotency key to make a retry safe"
+  ],
+  "related": [
+    { "kind": "concept", "slug": "timeouts-and-deadlines" },
+    { "kind": "concept", "slug": "threads-async-and-the-event-loop" },
+    { "kind": "concept", "slug": "backpressure" },
+    { "kind": "concept", "slug": "thread-pools-and-sizing" }
+  ],
+  "roles": [
+    { "id": "parent", "label": "Parent scope", "description": "Starts the children, waits for all of them, and decides when to cancel." },
+    { "id": "child", "label": "Child task", "description": "Does one piece of work and checks the cancel token at its await points." },
+    { "id": "failing", "label": "Failing child", "description": "The task whose error makes the scope cancel its siblings." },
+    { "id": "token", "label": "Cancel token", "description": "A shared flag the parent sets and the children read." },
+    { "id": "clock", "label": "Virtual clock", "description": "A plain number the simulation advances, so no real time passes." }
+  ],
+  "quiz": [
+    {
+      "question": "A handler starts a background task, then fails and returns an error to the caller. The task keeps running for another minute. What is the problem?",
+      "options": [
+        "The runtime should have waited for the task, because every task is joined by default when its starter returns.",
+        "The task is orphan work: nothing owns it, so nothing cancels it and nobody sees its result or errors.",
+        "Background tasks always finish faster than their parent, so the extra minute shows the task was slow.",
+        "The caller received the error, so the leftover task is harmless and needs no further handling."
+      ],
+      "answer": 1,
+      "explanation": "With fire and forget, the task's lifetime is not tied to anything. It keeps using resources, its result is discarded, and any error it raises has no parent to go to. A scope would have cancelled it and waited for it before the handler returned."
+    },
+    {
+      "question": "A child task runs one long loop of pure computation with no awaits and no token checks. The scope cancels it. What happens?",
+      "options": [
+        "It is stopped at once, because cancellation interrupts the running instruction.",
+        "It is stopped at the next await point, which here is the end of the loop, so the scope waits that long.",
+        "Cancellation is ignored for good, and the task result is used even if the scope has already failed.",
+        "The runtime kills the task's thread, which skips its cleanup code but frees the memory."
+      ],
+      "answer": 1,
+      "explanation": "Cancellation is cooperative: it sets a signal and the task has to see it. With no await or check inside the loop, the task runs until it reaches one, and the scope waits for it. Long steps need periodic token checks."
+    },
+    {
+      "question": "Three sibling tasks run in a scope and one raises an error. What should the scope do?",
+      "options": [
+        "Cancel the other two, wait for them to stop and clean up, then raise the error to the parent.",
+        "Let the other two finish, since their work was already paid for, and discard any error from them.",
+        "Return the error at once and leave the other two running in the background.",
+        "Restart the failed task until it succeeds, and only then look at the siblings."
+      ],
+      "answer": 0,
+      "explanation": "Cancelling siblings stops work nobody can use. Waiting for them keeps the guarantee that no child outlives the scope and lets their cleanup run. Returning at once is the leak this pattern exists to prevent."
+    }
+  ]
+}
