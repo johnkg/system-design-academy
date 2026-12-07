@@ -72,6 +72,12 @@ Next candidates: a new area (none queued; propose).
 
 Simulation ideas: caching (hit/miss ratio with eviction policies), sharding and consistent hashing (add or remove a node and watch keys move), CAP (partition the network and choose consistency or availability), rate limiting (token bucket vs sliding window), circuit breaker (open/half-open/closed under failing calls), message queues (producers, consumers, a slow consumer).
 
+## Architecture backlog (saved 2026-12-07, after architecture reached 22 concepts)
+Concept ideas not yet built: durable-execution-and-workflow-as-code; layers-vs-vertical-slices; designing-for-operability; branch-by-abstraction-and-parallel-change; operational-vs-analytical-data-architecture; latency-budgets-across-a-call-chain; microkernel-and-plugin-architectures; cost-aware-architecture; disaster-recovery-tiers (RPO, RTO, pilot light, warm standby, active-active). Capstone studies to close the three architecture paths: modular-monolith-to-cells migration (how-services-fit-together), multi-tenant platform with tiers (architecture-that-lasts), contract-first partner platform (boundaries-contracts-and-limits). Many architecture pages have no `sources` because vendor, standards and book hosts were blocked from the build session; if those hosts are allowed, go back and add real citations. Design patterns come first (see below), then this list.
+
+## Design patterns backlog (in progress)
+Batch 1, concurrency: monitor-object, guarded-suspension, balking, thread-specific-storage, barrier. Batch 2: lazy-initialization, service-locator, multiton (creational), identity-map (enterprise), pipes-and-filters (behavioral).
+
 ## Later
 - More areas: none queued; propose the next one
 - Walkthrough check: a few steps still quote a rounded figure that the check accepts (the time-series database study says "45 GB" where the page shows 45.3 GB); find out why and decide whether to tighten it
