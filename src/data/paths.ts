@@ -163,6 +163,13 @@ export const paths: LearningPath[] = [
     steps: [c('test-pyramid-and-where-to-test'), c('flaky-tests'), c('test-doubles-and-over-mocking'), c('coverage-and-mutation-testing'), c('property-based-testing-and-fuzzing'), s('ci-cd-system')],
   },
   {
+    id: 'how-services-fit-together',
+    title: 'How services fit together',
+    audience: 'Going deeper',
+    blurb: 'How big a service should be, how systems talk and what each style couples, how a process runs across services, where a control plane ends and the data plane begins, when functions fit, and when to build or buy. Take it before Architecture that lasts.',
+    steps: [c('service-granularity-and-the-distributed-monolith'), c('integration-styles-and-temporal-coupling'), c('orchestration-vs-choreography'), s('workflow-engine'), c('control-plane-and-data-plane-separation'), c('serverless-architecture-and-its-limits'), s('serverless-platform'), c('build-vs-buy-and-vendor-lock-in')],
+  },
+  {
     id: 'architecture-that-lasts',
     title: 'Architecture that lasts',
     audience: 'Going deeper',

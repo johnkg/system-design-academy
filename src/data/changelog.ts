@@ -3,6 +3,14 @@ export interface Change { date: string; title: string; items: { text: string; hr
 
 export const changelog: Change[] = [
   {
+    date: '2026-12-19',
+    title: 'Architecture, six more concepts',
+    items: [
+      { text: 'Six more architecture concepts: service granularity and the distributed monolith, integration styles and temporal coupling, orchestration vs choreography, control plane and data plane separation, serverless architecture and its limits, and build vs buy and vendor lock-in. Each has a simulation and code in JavaScript, Python and C#.', href: 'concepts/service-granularity-and-the-distributed-monolith/' },
+      { text: 'A new path, How services fit together, takes them in order and links the workflow engine and serverless platform designs.', href: 'paths/' },
+    ],
+  },
+  {
     date: '2026-12-18',
     title: 'Architecture, five new concepts',
     items: [
