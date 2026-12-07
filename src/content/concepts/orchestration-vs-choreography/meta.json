@@ -1,0 +1,159 @@
+{
+  "name": "Orchestration vs Choreography",
+  "area": "architecture",
+  "difficulty": "intermediate",
+  "intent": "Decide how a business process that spans several services is coordinated: one coordinator that calls each step and owns the process state, or services that react to each other's events with no central owner.",
+  "scenario": "An order passes through five steps in five services: order, payment, inventory, shipping and notify. A team must answer 'where is order 42 now?', add a fraud check between payment and inventory, and clean up when shipping fails at step 4. In the toy numbers, adding the fraud check changes 1 existing component with a coordinator and 3 existing services with events alone. A failure at step 4 sends 4 messages either way, but the process state sits in 1 place with a coordinator and in 4 places with events alone.",
+  "problem": "A process that crosses services has to be coordinated somehow. There are two basic shapes. In orchestration, a coordinator knows the whole process: it calls step 1, waits for the answer, calls step 2, and so on, and it records which step each instance has reached. The services know nothing about each other. In choreography there is no coordinator: each service publishes an event when it finishes, and the next service reacts to that event. The process exists only as the sum of those reactions. Neither shape is better in general. Orchestration puts the process in one place, which makes it visible and cheap to change, but that place becomes a component that knows every service and must be kept running. Choreography keeps services loosely coupled and avoids a central component, but the flow is implicit, so seeing it, changing it and recovering from failure all take work spread over many services. Many real systems mix the two.",
+  "howItWorks": [
+    {
+      "title": "Orchestration: a coordinator owns the process",
+      "text": "The coordinator holds a record per process instance (order 42 is at step 3) and sends a command to each service in turn: 'take payment', then 'reserve stock'. Services reply with success or failure and do not know what comes next. The process definition and its state live in one place, usually saved durably so the coordinator can resume after a crash."
+    },
+    {
+      "title": "Choreography: services react to events",
+      "text": "Each service publishes a fact when it finishes ('payment taken') and any service interested in that fact reacts. The next step is wherever someone subscribed. There is no record of the whole process: each service knows only its own part of it. This is the event-driven style, usually run over a broker or queue, and it usually needs the outbox pattern so that a service's database change and its event are not lost separately."
+    },
+    {
+      "title": "Visibility: where is order 42 now?",
+      "text": "With a coordinator the answer is one lookup in one store. With events alone each service holds part of the answer, so in the toy example a failure at step 4 leaves state in 4 services, and someone must join their records, often by passing a correlation id through every event and collecting them into a read model or trace. A process with an owner is easy to ask questions of; one without needs that extra tooling from the start."
+    },
+    {
+      "title": "Coupling points in different directions",
+      "text": "In orchestration the coordinator depends on every service (it must know their commands), while services are unaware of the process. In choreography each service depends on the events it listens to, so a producer's event schema becomes a contract with every listener it may not know about. Orchestration concentrates coupling in one component that changes with the process. Choreography spreads it across the event contracts."
+    },
+    {
+      "title": "Cost of adding a step",
+      "text": "Add a fraud check after step 2 in the toy model. With a coordinator, one component changes: it calls the new service in the right place, so 1 existing component changes. With events, the step that follows must now listen to the fraud event instead of the payment event, and because the new step can fail, the 2 earlier steps must listen to its failure event to undo their work, so 3 existing services change. Added at the very end with no undo, choreography needs 0 existing changes while the coordinator still needs 1. The difference depends on where the step goes and whether it must be undone."
+    },
+    {
+      "title": "Failure and compensation",
+      "text": "When step 4 fails after steps 1 to 3 completed, the completed work must be undone with compensating actions, as in a saga. A coordinator sends one undo command per completed step in reverse order: 1 failure reply plus 3 commands is 4 messages. In the toy chain, services each react to the previous undo event: 1 failure event plus 3 undo events is also 4 messages. The counts match; what differs is who decides. A coordinator holds the rule 'on failure at 4, undo 3, 2, 1' in one place. With events that rule is spread over each service's subscriptions. Either way, every step and every undo should be idempotent, because messages can be repeated."
+    },
+    {
+      "title": "Cyclic event chains and testing",
+      "text": "Because nobody sees the whole flow in choreography, it is easy to create a loop: order listens to inventory, inventory listens to payment, payment listens to order, and one event can circulate forever. Checking the subscription graph for cycles catches it, as the code sample shows. Testing differs too: a coordinator can be tested as one unit with fake services, while a choreography needs the services run together, or contract tests per event, to be sure the whole process still works."
+    },
+    {
+      "title": "Hybrids",
+      "text": "A common split is choreography between teams and bounded contexts, and orchestration inside a context where a process has many steps, timers and failure rules. A context publishes a few high-level events to others, and keeps a coordinator behind them to run its own multi-step process. A dedicated workflow engine can play the coordinator and save its state durably, so the team does not build that part by hand."
+    }
+  ],
+  "pros": [
+    "Orchestration: the process is defined and visible in one place, and changing it touches one component",
+    "Orchestration: failure and compensation rules live together, so they are easier to read and test",
+    "Choreography: services stay loosely coupled and need no central component to run or scale",
+    "Choreography: a new listener can join without changing the producer, which suits optional side effects"
+  ],
+  "cons": [
+    "Orchestration: the coordinator knows every service and can grow into a bottleneck and a single point of failure if it is not made durable and redundant",
+    "Orchestration: a coordinator that also holds business rules becomes a large central component that every team must change",
+    "Choreography: no place shows the whole process, so finding order 42 and understanding a flow take tracing and collection tools",
+    "Choreography: accidental cycles, hidden dependencies between event contracts, and a flow that can only be tested with the services together"
+  ],
+  "whenToUse": [
+    "Use orchestration for a process with many steps, branches, timeouts or strict compensation order, where people ask where each instance is",
+    "Use choreography for a short flow of independent reactions, or for notifying other contexts, where no one needs to own the sequence",
+    "Use a hybrid when several teams own their contexts: events between contexts, a coordinator inside the one with the long process"
+  ],
+  "whenNotToUse": [
+    "Avoid choreography for a long, changing process with strict undo rules, because each change spreads over many services",
+    "Avoid orchestration when the 'coordinator' would hold the other teams' business rules, which turns it into a shared monolith",
+    "Avoid either when one service can do the whole job in a single local transaction, because then no distributed coordination is needed"
+  ],
+  "pitfalls": [
+    "Counting the toy numbers as measurements: they come from stated assumptions (every earlier step must listen to the new failure event), and real systems differ",
+    "A coordinator without durable state, so a crash loses every instance it was running",
+    "Event loops: a service reacts to an event that its own reaction eventually causes again, with no guard such as a correlation id or hop limit",
+    "Commands disguised as events: 'ChargeCard' published on a bus is orchestration without an owner, with the downsides of both",
+    "Compensation steps that are not idempotent, so a repeated message refunds twice",
+    "No correlation id in events, which makes it impossible to join the pieces of one process afterwards"
+  ],
+  "related": [
+    {
+      "kind": "concept",
+      "slug": "saga"
+    },
+    {
+      "kind": "concept",
+      "slug": "event-driven-architecture"
+    },
+    {
+      "kind": "concept",
+      "slug": "transactional-outbox"
+    },
+    {
+      "kind": "study",
+      "slug": "workflow-engine"
+    },
+    {
+      "kind": "concept",
+      "slug": "message-queues"
+    },
+    {
+      "kind": "concept",
+      "slug": "idempotency"
+    },
+    {
+      "kind": "concept",
+      "slug": "domain-driven-design-and-bounded-contexts"
+    }
+  ],
+  "roles": [
+    {
+      "id": "starter",
+      "label": "Order",
+      "description": "Starts one process instance, for example order 42."
+    },
+    {
+      "id": "coordinator",
+      "label": "Coordinator",
+      "description": "Orchestration only: calls each step and holds the state of every instance."
+    },
+    {
+      "id": "service",
+      "label": "Services",
+      "description": "Own one step each: payment, inventory, shipping and so on."
+    },
+    {
+      "id": "bus",
+      "label": "Event bus",
+      "description": "Choreography only: carries the events services publish and react to."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Support staff must answer 'where is order 42 now?' within seconds. Which setup makes that easiest?",
+      "options": [
+        "Every service keeps its own log, and support reads each log in turn and compares timestamps by hand.",
+        "A coordinator keeps one record per order with its step.",
+        "Each event carries a copy of the whole order history for later.",
+        "Services poll each other every minute for status."
+      ],
+      "answer": 1,
+      "explanation": "With a coordinator, the process state lives in one store, so one lookup answers the question. Without an owner, the state is spread over several services and has to be joined with a correlation id first."
+    },
+    {
+      "question": "In the toy model a fraud check that can fail is added after step 2 of 5. Which count of existing components that must change is right?",
+      "options": [
+        "Orchestration 3, choreography 1, because the coordinator touches every step of the process.",
+        "Both 1, because only the new service is really new and nothing else changes at all.",
+        "Orchestration 1, choreography 3: the step after it and 2 before it.",
+        "Both 3, because every approach needs the same listeners in every service."
+      ],
+      "answer": 2,
+      "explanation": "The coordinator is the only existing component that changes. With events, the step that follows must listen to the new event, and the 2 earlier steps must listen to its failure event to undo their work, so 3 change. These counts rest on the toy assumption that all earlier steps need to undo."
+    },
+    {
+      "question": "A choreographed order flow starts re-sending the same events endlessly after a new listener is added. What is the most likely cause?",
+      "options": [
+        "The event bus lost the original message and keeps retrying it forever.",
+        "The coordinator crashed and restarted the flow from step 1 each time.",
+        "Too few services were deployed to handle the volume of events.",
+        "A new listener closed a cycle back to an earlier event."
+      ],
+      "answer": 3,
+      "explanation": "With no owner of the flow, a new subscription can close a loop (for example order, inventory, payment, back to order). Checking the subscription graph for cycles, and keeping a correlation id or hop limit, catches it. There is no coordinator in this style."
+    }
+  ]
+}

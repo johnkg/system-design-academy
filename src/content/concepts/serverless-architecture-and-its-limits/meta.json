@@ -1,0 +1,171 @@
+{
+  "name": "Serverless Architecture and Its Limits",
+  "area": "architecture",
+  "difficulty": "intermediate",
+  "intent": "Know what you get and what you give up when you build on functions and managed services: scale to zero and per-use pricing, against cold starts, stateless code, concurrency and time limits, at-least-once triggers and a cost curve that crosses an always-on fleet.",
+  "scenario": "A team runs an image-resize job and a small API on functions. At 10 requests per second the toy bill is 31.104 dollars a month, against 100 for the smallest always-on fleet (2 servers). At 100 requests per second the functions cost 311.040 and the fleet still 100, so the cheaper side flips at about 32.150 requests per second. A rarely used endpoint at 0.002 requests per second finds a cold instance 0.301 of the time, so its p99 is the cold path (0.900 s). And at 1000 requests per second the functions open 100 database connections, more than the database's limit of 80, unless they share a pool of 20.",
+  "problem": "Serverless means you hand the servers to the platform: you ship a function or use a managed service, the platform runs it when an event arrives, and you pay for use. That removes capacity planning and idle cost, but it changes the rules your code lives under. Instances start and stop under you, so a request can pay a cold start and nothing can be kept in memory between calls. The platform scales the number of copies by itself, which can overwhelm a database that only accepts a few connections. Functions have a maximum run time. Event sources such as queues retry on failure, so a function can run more than once for one event. And the price per request is higher than the price of a busy server, so a steady high load costs more than it would on always-on capacity. This page covers the design limits and the cost curve; the Serverless Platform case study builds a full design on top of them.",
+  "howItWorks": [
+    {
+      "title": "Pay per invocation and per GB-second",
+      "text": "The bill has two parts: a price per million invocations and a price per GB-second of memory times run time. With the toy prices on this page (0.2 dollars per million invocations, 0.00002 per GB-second), a 0.5 GB function running 0.1 s costs 0.0000012 dollars per request, which is 3.110 dollars a month per request per second of steady load. Idle costs nothing, which is the scale-to-zero benefit. These are made-up prices to show the shape, not any provider's prices."
+    },
+    {
+      "title": "Compare with an always-on fleet",
+      "text": "A fleet is paid for whether or not it is busy. In the toy model each server costs 50 dollars a month, handles 60 requests per second and at least 2 run for redundancy. Functions are cheaper while the fleet is mostly idle: at 30 requests per second they cost 93.312 against 100. At 100 they cost 311.040 against 100, and at 1000 they cost 3110.400 against 850 for 17 servers. The crossover against the 2-server floor is 32.150 requests per second. Real crossovers depend on the real prices, run time and memory, so compute yours from your own numbers; what generalises is the shape: per-use pricing wins for low or spiky load and loses for steady high load."
+    },
+    {
+      "title": "Expect cold starts",
+      "text": "When no warm instance is free, the platform starts a new one, and that request pays the extra start-up time. If one instance is kept warm for 600 s after its last request and requests arrive randomly, the chance that the next one finds it gone is exp(-rate x 600): 0.549 at 0.001 requests per second, 0.301 at 0.002 and 0.050 at 0.005, but 0.008 at 0.008. The p99 latency is the cold path whenever more than 1 percent of requests are cold, so a rarely used function has a bad p99 and a busy one does not. Scale-up under a burst adds cold starts that this simple model leaves out. Options are to keep instances warm (which gives up part of the scale-to-zero saving), make start-up lighter, or accept the tail for work that is not latency critical."
+    },
+    {
+      "title": "Keep functions stateless and put state outside",
+      "text": "Any instance can be stopped, and the next call may land on a different one, so nothing a request needs later can live only in memory or on local disk. Sessions, counters, files and caches go in a database, object store or cache service. In-memory data is still useful as a best-effort cache for an instance that happens to be reused, as long as the code works when it is empty. The Berkeley paper cited below argues that this pushes data to code across a network, which costs latency and bandwidth for state-heavy work."
+    },
+    {
+      "title": "Watch concurrency and downstream connections",
+      "text": "Functions scale by running more copies at once, usually one request per copy. Concurrent copies equal requests per second times run time: 1000 requests per second at 0.1 s means 100 running. If each copy opens its own database connection and the database allows 80, the surplus fails. Fix it with a shared pool or a connection proxy (20 connections serve all 100 running copies), a concurrency cap on the function, or a database made for many short connections. A cap protects the downstream but turns excess load into throttling, which callers must handle."
+    },
+    {
+      "title": "Respect the execution time limit",
+      "text": "Every function platform sets a maximum run time per invocation, and the Berkeley paper reports 15 minutes for the Lambda service it studied in 2018; limits differ between providers and change, so read the current one. Long work has to be split into steps that each fit, driven by a queue or a workflow service, or moved to a container or batch job. The split brings its own cost: every step reads and writes its state through external storage."
+    },
+    {
+      "title": "Design for at-least-once triggers",
+      "text": "Queues and event streams usually retry an event until the function succeeds, and may deliver it twice even when it did succeed. So the function must be idempotent: carry an event id or key, and record that it was done before or in the same transaction as the effect. In the toy run, 4 deliveries with one duplicate would add 80 to a balance without protection and 60 with it. A retry policy also needs a limit and a dead-letter queue for events that never succeed."
+    },
+    {
+      "title": "Count the coupling",
+      "text": "Triggers, permissions, queues, workflow definitions and monitoring are usually specific to one platform, even if the function code itself is plain. The coupling is a cost to weigh against the saved operations work. Keep business logic in plain code behind a thin handler so the code can move, and accept that the wiring around it will not move for free."
+    }
+  ],
+  "pros": [
+    "No idle cost and no capacity planning: the platform scales copies up and down, to zero when there is no traffic",
+    "Very cheap for low or spiky traffic: 3.110 dollars a month at 1 request per second in the toy prices, against 100 for the smallest fleet",
+    "Little to operate: no servers to patch, and managed triggers connect functions to queues, storage and schedules",
+    "A good fit for glue code and event processing, where each event is small, independent and can be retried"
+  ],
+  "cons": [
+    "Steady high load costs more than always-on capacity: 3110.400 against 850 at 1000 requests per second in the toy prices",
+    "Cold starts add a tail to latency, and a rarely used function can have most requests cold",
+    "No local state between calls, so state-heavy or chatty work pays for network round trips to storage",
+    "Execution time limits and at-least-once triggers force work to be split into short, idempotent steps",
+    "Triggers, permissions and workflows tie the design to one platform, so moving later is more than moving code"
+  ],
+  "whenToUse": [
+    "Traffic is spiky or low, so an always-on fleet would sit mostly idle",
+    "Glue work between services: webhooks, file-upload handlers, scheduled jobs, notifications",
+    "Event processing where each event is small, independent and safe to retry",
+    "A small team that wants to ship without running servers, and can accept the platform's limits"
+  ],
+  "whenNotToUse": [
+    "Steady high throughput, where per-use prices pass the price of busy servers (in the toy model above about 32 requests per second)",
+    "Long-running or stateful jobs that do not fit the time limit or need a lot of data in memory",
+    "Strict low-latency paths where a cold start in the tail is not acceptable and keeping instances warm removes the saving",
+    "Workloads that need many connections to a small database, unless a pool or proxy sits in between"
+  ],
+  "pitfalls": [
+    "Opening a database connection per invocation, so a traffic spike turns into a connection flood: 100 running copies against a limit of 80",
+    "Writing a non-idempotent handler behind a queue that delivers at least once, so a retry charges or sends twice",
+    "Comparing prices at one load and forgetting that the cheaper side flips: functions win at 30 requests per second and lose at 100 in the toy prices",
+    "Relying on in-memory state or a local file being there on the next call",
+    "Fixing cold starts by keeping everything warm and then paying for idle capacity anyway, without checking the bill",
+    "Treating the toy cold-start formula as a measurement: it assumes random arrivals, one instance, a fixed keep-warm time and no burst scale-up",
+    "Ignoring downstream limits and retries: a function that fails after calling a slow service can be retried many times, multiplying the load"
+  ],
+  "related": [
+    {
+      "kind": "study",
+      "slug": "serverless-platform"
+    },
+    {
+      "kind": "concept",
+      "slug": "autoscaling"
+    },
+    {
+      "kind": "concept",
+      "slug": "idempotency"
+    },
+    {
+      "kind": "concept",
+      "slug": "connection-pooling-and-keep-alive"
+    },
+    {
+      "kind": "concept",
+      "slug": "event-driven-architecture"
+    },
+    {
+      "kind": "concept",
+      "slug": "containers-and-orchestration"
+    },
+    {
+      "kind": "concept",
+      "slug": "cloud-cost-management"
+    }
+  ],
+  "roles": [
+    {
+      "id": "source",
+      "label": "Event source",
+      "description": "Clients, queues or schedules that trigger invocations."
+    },
+    {
+      "id": "platform",
+      "label": "Platform",
+      "description": "Starts, reuses and stops function instances, and meters each invocation."
+    },
+    {
+      "id": "function",
+      "label": "Function",
+      "description": "Stateless code that runs per event and may be retried."
+    },
+    {
+      "id": "state",
+      "label": "State and data",
+      "description": "Database or store outside the function, with a limited number of connections."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "In the toy prices, a service sees a steady 100 requests per second all month. Functions cost 311.040 dollars a month; an always-on fleet of 2 servers costs 100. What should the team conclude?",
+      "options": [
+        "Functions are always cheaper because they bill only for what runs, so the team should stay with them whatever the load.",
+        "The fleet is cheaper here; per-use pricing pays off at low or spiky load, not steady load.",
+        "The two cost about the same once cold starts are counted, so the team can choose on taste and familiarity alone.",
+        "Functions would become cheaper after rewriting the code in a faster language, with no change to the traffic pattern."
+      ],
+      "answer": 1,
+      "explanation": "Per-use prices are higher per unit of work than a busy server's. Below about 32 requests per second the toy functions are cheaper than the 2-server floor, and above it the fleet is. The numbers are toy prices, so a real team should redo the calculation with its own."
+    },
+    {
+      "question": "A queue triggers a function that charges a card. The queue delivers at least once, and one message arrives twice after a timeout. What prevents a double charge?",
+      "options": [
+        "Raise the function's memory setting so that it finishes before the queue's visibility timeout ever expires again.",
+        "Turn off retries on the queue, since a queue without retries then delivers every message exactly once to the function.",
+        "Store a unique event id and skip ids already done.",
+        "Run the function on a larger instance type so that the platform never needs to redeliver a message to it."
+      ],
+      "answer": 2,
+      "explanation": "Duplicates can happen even when the first run succeeded, so the fix is in the handler: an idempotency key stored with the effect. Turning retries off just loses events that failed once, and a faster function does not remove the chance of a redelivery."
+    },
+    {
+      "question": "Traffic jumps to 1000 requests per second. Each invocation takes 0.1 s and opens its own connection to a database that allows 80. What happens and what is a sound fix?",
+      "options": [
+        "Around 100 connections are wanted and some calls fail; add a shared pool or proxy, or cap concurrency.",
+        "Nothing, because the platform automatically queues connection requests until the database has a free slot for each.",
+        "Only cold starts matter in this case, so keeping every function instance warm all month solves the whole problem.",
+        "The database allocates extra connections on demand when load rises, so the team needs no change at all here."
+      ],
+      "answer": 0,
+      "explanation": "Concurrent copies equal rate times duration, here 100, which is more than 80. A pool or connection proxy shares a few connections among all copies, and a concurrency cap bounds the demand, at the price of throttling callers."
+    }
+  ],
+  "sources": [
+    {
+      "title": "Serverless Computing: One Step Forward, Two Steps Back",
+      "publisher": "Hellerstein et al., CIDR 2019 (arXiv 1812.03651)",
+      "year": 2019,
+      "url": "https://arxiv.org/abs/1812.03651"
+    }
+  ]
+}
