@@ -53,14 +53,21 @@ export function storyGuide(slug: string, frames: Frame[], actors: Actor[]) {
 
 export function actorIcon({ role, label }: Actor) {
   const name = (role + ' ' + label).toLowerCase();
+  if (/queue|mailbox|message broker|event bus|stream|topic/.test(name)) return 'M2 10h7v12H2z M12 10h7v12h-7z M22 10h7v12h-7z M4 5h23l-3-3';
+  if (/cache|buffer/.test(name)) return 'M16 3 30 10 16 17 2 10Z M2 16l14 7 14-7 M2 22l14 7 14-7';
   if (/database|storage|store|mysql|postgres|\bdb\b|replica/.test(name)) return 'M4 8a12 5 0 1 0 24 0a12 5 0 1 0-24 0 M4 8v16a12 5 0 0 0 24 0V8 M4 16a12 5 0 0 0 24 0';
-  if (/cache|layer|stack|buffer/.test(name)) return 'M16 3 30 10 16 17 2 10Z M2 16l14 7 14-7 M2 22l14 7 14-7';
+  if (/layer|stack/.test(name)) return 'M16 3 30 10 16 17 2 10Z M2 16l14 7 14-7 M2 22l14 7 14-7';
   if (/server|host|worker|instance|service/.test(name)) return 'M3 4h26v10H3z M3 18h26v10H3z M8 9h1m4 0h1M8 23h1m4 0h1';
   if (/queue|channel|mail|message|broker/.test(name)) return 'M3 6h26v20H3z M3 7l13 11L29 7';
   if (/user|person|customer|subscriber|admin|shopper|developer|team/.test(name)) return 'M10 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0 M5 28a11 9 0 0 1 22 0';
   if (/app|client|browser|screen|caller/.test(name)) return 'M3 5h26v18H3z M3 11h26 M8 8h.1 M12 8h.1 M16 23v5 M10 28h12';
   if (/router|balancer|proxy|gateway|dispatcher/.test(name)) return 'M3 16h9c7 0 3-10 11-10h6m-5-4 5 4-5 4M12 16c7 0 3 10 11 10h6m-5-4 5 4-5 4';
   if (/token|auth|security|policy/.test(name)) return 'M16 3 28 7v8q0 9-12 14Q4 24 4 15V7Z M10 16l4 4 8-9';
+  if (/model|compute|processor|cpu|gpu|engine/.test(name)) return 'M6 6h20v20H6z M12 12h8v8h-8z M11 2v4m10-4v4m-10 20v4m10-4v4M2 11h4m-4 10h4m20-10h4m-4 10h4';
+  if (/monitor|metrics|chart|dashboard/.test(name)) return 'M3 4v24h26 M7 20l6-8 6 4 9-11';
+  if (/data|file|log|document|record/.test(name)) return 'M6 3h13l7 7v19H6z M19 3v8h7 M11 16h10m-10 6h7';
+  if (/edge|api|link|network|proxy/.test(name)) return 'M5 8h22l-5-5 M27 8l-5 5 M27 24H5l5 5 M5 24l5-5';
+  if (/async|event|task/.test(name)) return 'M18 2 5 18h10l-1 12 13-17H17z';
   return 'M16 2 29 9v14l-13 7-13-7V9Z M3 9l13 7 13-7 M16 16v14';
 }
 
