@@ -45,8 +45,8 @@ const pages = [];
     else if (name === 'index.html') pages.push('/' + relative(dist, dir).replace(/\\/g, '/') + (dir === dist ? '' : '/'));
   }
 })(dist);
-const notificationMock = '/interview/?study=notification-system';
-pages.push(notificationMock);
+const mockCases = new Map(['notification-system', 'chat-system'].map(slug => [`/interview/?study=${slug}`, slug]));
+pages.push(...mockCases.keys());
 pages.sort();
 const targets = shard.pick(pages.filter((p) => p.includes(only)));
 
@@ -89,7 +89,8 @@ async function exercise(page) {
   }
 }
 
-async function checkNotificationMock(page) {
+async function checkMock(page, slug) {
+  await page.locator(`[data-incident="${slug}"]`).waitFor({ state: 'visible' });
   await page.click('[data-toggle]');
   await page.fill('#n-deep', 'Unknown acceptance');
   await page.click('[data-finish]');
@@ -97,8 +98,8 @@ async function checkNotificationMock(page) {
   const progress = () => page.evaluate(() => localStorage.getItem('sda-interview-last'));
   const before = await progress();
   if (JSON.parse(before)?.hit !== 1) throw new Error('Missing design move');
-  const rows = page.locator('[data-criterion]');
-  if (await rows.count() !== 4) throw new Error('Incomplete notification rubric');
+  const rows = page.locator(`[data-review="${slug}"]:visible [data-criterion]`);
+  if (await rows.count() !== 4) throw new Error('Incomplete case rubric');
   for (const row of await rows.all()) {
     await row.locator('summary').press('Enter');
     await row.locator('textarea').fill('My retry');
@@ -128,7 +129,7 @@ async function check(path) {
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${width}] console error: ${m.text().slice(0, LOG_CHARS)}`); });
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
-      if (path === notificationMock) await checkNotificationMock(page);
+      if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
       if (width === REFLOW) await page.addStyleTag({ content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important } p { margin-bottom: 2em !important }' });
