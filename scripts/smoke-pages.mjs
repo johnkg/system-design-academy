@@ -89,14 +89,14 @@ async function exercise(page) {
   }
 }
 
-async function checkPaymentWorkshop(page) {
-  const workshop = page.locator('[data-payment-workshop]');
+async function checkWorkshop(page) {
+  const workshop = page.locator('[data-workshop]');
   const change = workshop.locator('[data-change] > summary');
   const examples = workshop.locator('[data-examples] > summary');
   const initial = workshop.locator('[data-draft^="initial-"]');
   const revised = workshop.locator('[data-draft^="revised-"]');
   if (await initial.count() !== 3 || await revised.count() !== 3 || await revised.first().isVisible()) {
-    throw new Error('Unexpected initial payment workshop');
+    throw new Error('Unexpected initial workshop');
   }
   for (let i = 0; i < 3; i++) await initial.nth(i).fill('Original ' + i);
   await change.press('Enter');
@@ -106,7 +106,7 @@ async function checkPaymentWorkshop(page) {
   await change.press('Enter');
   for (let i = 0; i < 3; i++) {
     if (await initial.nth(i).inputValue() !== 'Original ' + i || await revised.nth(i).inputValue() !== 'Revised ' + i) {
-      throw new Error('Payment workshop lost or mixed drafts');
+      throw new Error('Workshop lost or mixed drafts');
     }
   }
   await examples.press('Enter');
@@ -155,7 +155,7 @@ async function check(path) {
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${width}] console error: ${m.text().slice(0, LOG_CHARS)}`); });
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
-      if (path === '/case-studies/payment-system/') await checkPaymentWorkshop(page);
+      if (path === '/case-studies/payment-system/' || path === '/case-studies/chat-system/') await checkWorkshop(page);
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
