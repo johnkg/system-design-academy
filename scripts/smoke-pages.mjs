@@ -135,6 +135,27 @@ async function checkWorkshop(page, path) {
   await workshop.locator('[data-examples] p').first().waitFor({ state: 'visible' });
 }
 
+async function checkFocus(page) {
+  const picker = page.locator('#practice-focus');
+  const practice = page.url();
+  for (const [slug, retry] of [['payment-system', 'timeout'], ['chat-system', 'gap'], ['notification-system', 'capacity']]) {
+    await picker.selectOption(slug);
+    await page.reload();
+    const panel = page.locator(`[data-focus-case="${slug}"]`);
+    if (await picker.inputValue() !== slug || await page.locator('[data-focus-case]:visible').count() !== 1) {
+      throw new Error('Practice focus did not persist');
+    }
+    await panel.locator('a').first().press('Enter');
+    const notes = page.locator(`#retry-${slug}-${retry}`);
+    await notes.waitFor({ state: 'visible' });
+    if (!await notes.evaluate(el => el === document.activeElement)) throw new Error('Missing retry focus');
+    await page.goto(practice);
+    await panel.locator('a').last().press('Enter');
+    await page.locator(`[data-workshop="${slug}"]`).waitFor({ state: 'visible' });
+    await page.goto(practice);
+  }
+}
+
 async function checkMock(page, slug) {
   await page.locator(`[data-incident="${slug}"]`).waitFor({ state: 'visible' });
   await page.click('[data-toggle]');
@@ -178,6 +199,7 @@ async function check(path) {
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
       if (path === notificationStudy || priorStudies.includes(path)) await checkWorkshop(page, path);
+      if (path === '/practice/') await checkFocus(page);
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
