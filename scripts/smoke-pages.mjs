@@ -45,6 +45,8 @@ const pages = [];
     else if (name === 'index.html') pages.push('/' + relative(dist, dir).replace(/\\/g, '/') + (dir === dist ? '' : '/'));
   }
 })(dist);
+const notificationMock = '/interview/?study=notification-system';
+pages.push(notificationMock);
 pages.sort();
 const targets = shard.pick(pages.filter((p) => p.includes(only)));
 
@@ -87,6 +89,32 @@ async function exercise(page) {
   }
 }
 
+async function checkNotificationMock(page) {
+  await page.click('[data-toggle]');
+  await page.fill('#n-deep', 'Unknown acceptance');
+  await page.click('[data-finish]');
+  await page.check('[data-move="0"]');
+  const progress = () => page.evaluate(() => localStorage.getItem('sda-interview-last'));
+  const before = await progress();
+  if (JSON.parse(before)?.hit !== 1) throw new Error('Missing design move');
+  const rows = page.locator('[data-criterion]');
+  if (await rows.count() !== 4) throw new Error('Incomplete notification rubric');
+  for (const row of await rows.all()) {
+    await row.locator('summary').press('Enter');
+    await row.locator('textarea').fill('My retry');
+    await row.locator('input').press('Space');
+  }
+  await page.reload();
+  await page.click('[data-finish]');
+  if (await progress() !== before) throw new Error('Review changed design move count');
+  for (const row of await rows.all()) {
+    await row.locator('summary').press('Enter');
+    if (!await row.locator('input').isChecked() || await row.locator('textarea').inputValue() !== 'My retry') {
+      throw new Error('Missing retry or self-check after reload');
+    }
+  }
+}
+
 // Two passes per page: a desktop in light mode, and 320 px (a 1280 px screen at 400% zoom, WCAG 1.4.10) in dark mode.
 const DESKTOP = 1280, REFLOW = 320, VIEW_HEIGHT = 900;
 const LOG_CHARS = 160; // console errors are cut to this length in the report
@@ -100,6 +128,7 @@ async function check(path) {
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${width}] console error: ${m.text().slice(0, LOG_CHARS)}`); });
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
+      if (path === notificationMock) await checkNotificationMock(page);
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
       if (width === REFLOW) await page.addStyleTag({ content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important } p { margin-bottom: 2em !important }' });
