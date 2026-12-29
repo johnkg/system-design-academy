@@ -45,7 +45,7 @@ const pages = [];
     else if (name === 'index.html') pages.push('/' + relative(dist, dir).replace(/\\/g, '/') + (dir === dist ? '' : '/'));
   }
 })(dist);
-const mockCases = new Map(['notification-system', 'chat-system'].map(slug => [`/interview/?study=${slug}`, slug]));
+const mockCases = new Map(['notification-system', 'chat-system', 'payment-system'].map(slug => [`/interview/?study=${slug}`, slug]));
 pages.push(...mockCases.keys());
 pages.sort();
 const targets = shard.pick(pages.filter((p) => p.includes(only)));
@@ -99,6 +99,7 @@ async function checkMock(page, slug) {
   const before = await progress();
   if (JSON.parse(before)?.hit !== 1) throw new Error('Missing design move');
   const rows = page.locator(`[data-review="${slug}"]:visible [data-criterion]`);
+  if (await page.locator('[data-review]:visible').count() !== 1) throw new Error('Unexpected review from another case');
   if (await rows.count() !== 4) throw new Error('Incomplete case rubric');
   for (const row of await rows.all()) {
     await row.locator('summary').press('Enter');
@@ -107,6 +108,7 @@ async function checkMock(page, slug) {
   }
   await page.reload();
   await page.click('[data-finish]');
+  if (await rows.count() !== 4) throw new Error('Missing review after reload');
   if (await progress() !== before) throw new Error('Review changed design move count');
   for (const row of await rows.all()) {
     await row.locator('summary').press('Enter');
