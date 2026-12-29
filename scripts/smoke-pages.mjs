@@ -135,6 +135,26 @@ async function checkWorkshop(page, path) {
   await workshop.locator('[data-examples] p').first().waitFor({ state: 'visible' });
 }
 
+async function checkRolePaths(page) {
+  const practice = page.url();
+  const role = page.locator('#practice-role');
+  const focus = page.locator('#practice-focus');
+  await focus.selectOption('chat-system');
+  for (const [id, slug, retry] of [['senior', 'payment-system', 'attempt'], ['staff', 'notification-system', 'signal'], ['architect', 'chat-system', 'receipts']]) {
+    await role.press('ArrowDown');
+    await page.reload();
+    const panel = page.locator(`[data-role-path="${id}"]`);
+    if (await role.inputValue() !== id || await focus.inputValue() !== 'chat-system' ||
+        await page.locator('[data-role-path]:visible').count() !== 1) throw new Error('Role or skill preference lost');
+    await panel.locator('a').first().press('Enter');
+    await page.locator(`#retry-${slug}-${retry}:focus`).waitFor({ state: 'visible' });
+    await page.goto(practice);
+    await panel.locator('a').last().press('Enter');
+    await page.locator(`[data-workshop="${slug}"]`).waitFor({ state: 'visible' });
+    await page.goto(practice);
+  }
+}
+
 async function checkFocus(page) {
   const picker = page.locator('#practice-focus');
   const practice = page.url();
@@ -199,7 +219,10 @@ async function check(path) {
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
       if (path === notificationStudy || priorStudies.includes(path)) await checkWorkshop(page, path);
-      if (path === '/practice/') await checkFocus(page);
+      if (path === '/practice/') {
+        await checkFocus(page);
+        await checkRolePaths(page);
+      }
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
