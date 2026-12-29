@@ -89,7 +89,27 @@ async function exercise(page) {
   }
 }
 
-async function checkWorkshop(page) {
+const notificationStudy = '/case-studies/notification-system/';
+const priorStudies = ['/case-studies/payment-system/', '/case-studies/chat-system/'];
+
+// Visit all three studies in one browser context so a shared storage key fails the test.
+async function visitPriorDrafts(page, write) {
+  for (const path of priorStudies) {
+    await page.goto(origin + base + path);
+    const workshop = page.locator('[data-workshop]');
+    await workshop.locator('[data-change] > summary').press('Enter');
+    for (const stage of ['initial', 'revised']) {
+      const field = workshop.locator(`[data-draft^="${stage}-"]`).first();
+      const value = path + stage;
+      if (write) await field.fill(value);
+      else if (await field.inputValue() !== value) throw new Error('Draft overwritten in ' + path);
+    }
+  }
+  await page.goto(origin + base + notificationStudy);
+}
+
+async function checkWorkshop(page, path) {
+  if (path === notificationStudy) await visitPriorDrafts(page, true);
   const workshop = page.locator('[data-workshop]');
   const change = workshop.locator('[data-change] > summary');
   const examples = workshop.locator('[data-examples] > summary');
@@ -98,10 +118,12 @@ async function checkWorkshop(page) {
   if (await initial.count() !== 3 || await revised.count() !== 3 || await revised.first().isVisible()) {
     throw new Error('Unexpected initial workshop');
   }
+  if (await initial.first().inputValue()) throw new Error('Unexpected draft from another case');
   for (let i = 0; i < 3; i++) await initial.nth(i).fill('Original ' + i);
   await change.press('Enter');
   if (await workshop.locator('[data-examples]').evaluate(el => el.open)) throw new Error('Examples revealed too early');
   for (let i = 0; i < 3; i++) await revised.nth(i).fill('Revised ' + i);
+  if (path === notificationStudy) await visitPriorDrafts(page, false);
   await page.reload();
   await change.press('Enter');
   for (let i = 0; i < 3; i++) {
@@ -155,7 +177,7 @@ async function check(path) {
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${width}] console error: ${m.text().slice(0, LOG_CHARS)}`); });
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
-      if (path === '/case-studies/payment-system/' || path === '/case-studies/chat-system/') await checkWorkshop(page);
+      if (path === notificationStudy || priorStudies.includes(path)) await checkWorkshop(page, path);
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
