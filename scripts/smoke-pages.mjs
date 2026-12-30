@@ -230,10 +230,14 @@ async function check(path) {
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${width}] console error: ${m.text().slice(0, LOG_CHARS)}`); });
     try {
       await page.goto(origin + base + path, { waitUntil: 'load' });
-      if (path === notificationStudy || priorStudies.includes(path)) await checkWorkshop(page, path);
+      if (path === '/case-studies/ai-answer-engine/' || path === notificationStudy || priorStudies.includes(path)) await checkWorkshop(page, path);
       if (path === '/practice/') {
         await checkFocus(page);
         await checkRolePaths(page);
+        await page.locator('[data-ai-budget]').press('Enter');
+        await page.waitForURL('**/case-studies/ai-answer-engine/#workshop');
+        await page.locator('[data-workshop="ai-answer-engine"]').waitFor({ state: 'visible' });
+        await page.goto(origin + base + path);
       }
       if (path === '/case-studies/chat-system/' || path === notificationStudy) {
         const lab = path === notificationStudy ? 'Notification' : 'Chat';
