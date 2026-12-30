@@ -135,6 +135,28 @@ async function checkWorkshop(page, path) {
   await workshop.locator('[data-examples] p').first().waitFor({ state: 'visible' });
 }
 
+async function checkEvidence(page) {
+  const review = page.locator('#answer-evidence');
+  const verdicts = review.locator('fieldset select');
+  if (await verdicts.count() !== 6 || await review.locator('details').evaluate(el => el.open)) {
+    throw new Error('Unexpected evidence review');
+  }
+  await verdicts.first().press('ArrowDown');
+  await verdicts.nth(2).selectOption('no');
+  await verdicts.nth(3).selectOption('unknown');
+  await review.locator('[data-evidence="action"]').selectOption('clarify');
+  await review.locator('textarea').fill('Which branch?');
+  await page.reload();
+  for (const [id, value] of Object.entries({ A1: 'yes', A3: 'no', A4: 'unknown', action: 'clarify', reason: 'Which branch?' })) {
+    if (await review.locator(`[data-evidence="${id}"]`).inputValue() !== value) throw new Error('Lost evidence draft: ' + id);
+  }
+  if (await page.locator('[data-draft^="initial-"]').first().inputValue() !== 'Original 0') throw new Error('Workshop draft changed');
+  await page.locator('[data-change] > summary').press('Enter');
+  await page.locator('[data-examples] > summary').press('Enter');
+  await review.locator('summary').press('Enter');
+  await review.locator('details p').first().waitFor({ state: 'visible' });
+}
+
 async function checkRolePaths(page) {
   const practice = page.url();
   const role = page.locator('#practice-role');
@@ -234,6 +256,10 @@ async function check(path) {
       if (path === '/practice/') {
         await checkFocus(page);
         await checkRolePaths(page);
+        await page.locator('[data-ai-evidence]').press('Enter');
+        await page.waitForURL('**/case-studies/ai-answer-engine/#answer-evidence');
+        await page.locator('#answer-evidence').waitFor({ state: 'visible' });
+        await page.goto(origin + base + path);
         await page.locator('[data-ai-budget]').press('Enter');
         await page.waitForURL('**/case-studies/ai-answer-engine/#workshop');
         await page.locator('[data-workshop="ai-answer-engine"]').waitFor({ state: 'visible' });
@@ -249,6 +275,7 @@ async function check(path) {
           throw new Error(`${lab} lab download differs from the tested source`);
         }
       }
+      if (path === '/case-studies/ai-answer-engine/') await checkEvidence(page);
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
