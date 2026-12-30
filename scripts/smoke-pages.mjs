@@ -235,6 +235,15 @@ async function check(path) {
         await checkFocus(page);
         await checkRolePaths(page);
       }
+      if (path === '/case-studies/chat-system/') {
+        const [download] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#chat-lab a[download]').press('Enter'),
+        ]);
+        if (!readFileSync(await download.path()).equals(readFileSync(join(root, 'public/labs/ChatLab.cs')))) {
+          throw new Error('Chat lab download differs from the tested source');
+        }
+      }
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
       if (font) await page.addStyleTag({ content: `html, body, button, input, select, textarea { font-family: '${font}', sans-serif !important }` });
       // WCAG 1.4.12: content must survive these user overrides without clipping or sideways scrolling.
