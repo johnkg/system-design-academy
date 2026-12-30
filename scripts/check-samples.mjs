@@ -55,7 +55,7 @@ for (const root of roots) for (const slug of readdirSync(root)) {
   }
 }
 
-for (const [slug, file] of [['payment-system', 'PaymentLab.cs'], ['chat-system', 'ChatLab.cs'], ['notification-system', 'NotificationLab.cs']]) {
+for (const [slug, file] of [['payment-system', 'PaymentLab.cs'], ['chat-system', 'ChatLab.cs'], ['notification-system', 'NotificationLab.cs'], ['ai-answer-engine', 'AnswerQueueLab.cs']]) {
   if (!hasDotnet || (only.length && !only.includes(slug))) continue;
   const cmd = ['dotnet', ['run', '--file', new URL('../public/labs/' + file, import.meta.url).pathname]];
   groups.push({ label: 'labs', files: [{ file, cmd }], strict: false });
