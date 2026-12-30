@@ -149,7 +149,19 @@ async function checkRolePaths(page) {
     await panel.locator('a').first().press('Enter');
     await page.locator(`#retry-${slug}-${retry}:focus`).waitFor({ state: 'visible' });
     await page.goto(practice);
-    await panel.locator('a').last().press('Enter');
+    if (id === 'senior') {
+      await panel.locator('a').nth(2).press('Enter');
+      await page.waitForURL('**/case-studies/payment-system/#payment-lab');
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#payment-lab a[download]').press('Enter'),
+      ]);
+      if (!readFileSync(await download.path()).equals(readFileSync(join(root, 'public/labs/PaymentLab.cs')))) {
+        throw new Error('The downloaded lab differs from the tested source');
+      }
+      await page.goto(practice);
+    }
+    await panel.locator('a').nth(1).press('Enter');
     await page.locator(`[data-workshop="${slug}"]`).waitFor({ state: 'visible' });
     await page.goto(practice);
   }
