@@ -256,6 +256,18 @@ async function check(path) {
       if (path === '/practice/') {
         await checkFocus(page);
         await checkRolePaths(page);
+        await page.locator('[data-queue-lab]').press('Enter');
+        await page.waitForURL('**/case-studies/ai-answer-engine/#queue-lab');
+        await page.locator('#queue-lab summary').press('Enter');
+        await page.locator('#queue-lab details p').first().waitFor({ state: 'visible' });
+        const [queueFile] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#queue-lab a[download]').press('Enter'),
+        ]);
+        if (!readFileSync(await queueFile.path()).equals(readFileSync(join(root, 'public/labs/AnswerQueueLab.cs')))) {
+          throw new Error('Queue lab download differs from tested source');
+        }
+        await page.goto(origin + base + path);
         await page.locator('[data-ai-evidence]').press('Enter');
         await page.waitForURL('**/case-studies/ai-answer-engine/#answer-evidence');
         await page.locator('#answer-evidence').waitFor({ state: 'visible' });
