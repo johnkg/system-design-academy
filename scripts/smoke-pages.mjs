@@ -235,13 +235,14 @@ async function check(path) {
         await checkFocus(page);
         await checkRolePaths(page);
       }
-      if (path === '/case-studies/chat-system/') {
+      if (path === '/case-studies/chat-system/' || path === notificationStudy) {
+        const lab = path === notificationStudy ? 'Notification' : 'Chat';
         const [download] = await Promise.all([
           page.waitForEvent('download'),
-          page.locator('#chat-lab a[download]').press('Enter'),
+          page.locator(`#${lab.toLowerCase()}-lab a[download]`).press('Enter'),
         ]);
-        if (!readFileSync(await download.path()).equals(readFileSync(join(root, 'public/labs/ChatLab.cs')))) {
-          throw new Error('Chat lab download differs from the tested source');
+        if (!readFileSync(await download.path()).equals(readFileSync(join(root, `public/labs/${lab}Lab.cs`)))) {
+          throw new Error(`${lab} lab download differs from the tested source`);
         }
       }
       if (mockCases.has(path)) await checkMock(page, mockCases.get(path));
