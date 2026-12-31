@@ -61,6 +61,12 @@ for (const [slug, file] of [['payment-system', 'PaymentLab.cs'], ['chat-system',
   groups.push({ label: 'labs', files: [{ file, cmd }], strict: false });
 }
 
+if (!only.length || only.includes('stock-lab')) {
+  const file = 'stock_lab.py';
+  const cmd = commands['.py'](new URL('../public/labs/' + file, import.meta.url).pathname);
+  groups.push({ label: 'labs', files: [{ file, cmd }], strict: false });
+}
+
 let failed = 0, ran = 0, mismatched = 0;
 const queue = groups.flatMap((g) => g.files.map((f) => ({ g, ...f })));
 const MIN_WORKERS = 2, MAX_WORKERS = 6; // dotnet compiles are memory-hungry, so more than six in parallel slows a runner down

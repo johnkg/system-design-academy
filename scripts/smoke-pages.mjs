@@ -256,6 +256,14 @@ async function check(path) {
       if (path === '/practice/') {
         await checkFocus(page);
         await checkRolePaths(page);
+        await page.locator('#stock-lab summary').press('Enter');
+        const [stockFile] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#stock-lab a[download]').press('Enter'),
+        ]);
+        if (!readFileSync(await stockFile.path()).equals(readFileSync(join(root, 'public/labs/stock_lab.py')))) {
+          throw new Error('Stock lab download differs from tested source');
+        }
         await page.locator('[data-queue-lab]').press('Enter');
         await page.waitForURL('**/case-studies/ai-answer-engine/#queue-lab');
         await page.locator('#queue-lab summary').press('Enter');
@@ -276,6 +284,7 @@ async function check(path) {
         await page.waitForURL('**/case-studies/ai-answer-engine/#workshop');
         await page.locator('[data-workshop="ai-answer-engine"]').waitFor({ state: 'visible' });
         await page.goto(origin + base + path);
+        await page.locator('#stock-lab summary').press('Enter');
       }
       if (path === '/case-studies/chat-system/' || path === notificationStudy) {
         const lab = path === notificationStudy ? 'Notification' : 'Chat';
