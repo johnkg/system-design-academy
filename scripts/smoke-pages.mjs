@@ -315,6 +315,10 @@ async function check(path) {
         await checkInterview(page, 'checkout', 'stock', 'auth');
         await checkInterview(page, 'chat', 'snapshot', 'window');
         await checkInterview(page, 'notification', 'wait', 'switch');
+        await checkInterview(page, 'redirect', 'refresh', 'push');
+        if (await page.inputValue('#notification-reply-wait') !== 'Revised wait' || await page.inputValue('#notification-reply-switch') !== 'Revised switch') throw new Error('Lost notification drafts');
+        await page.locator('#notification-interview summary').press('Enter');
+        await page.locator('#notification-interview button:visible').press('Enter');
         if (await page.inputValue('#chat-reply-snapshot') !== 'Revised snapshot' || await page.inputValue('#chat-reply-window') !== 'Revised window') throw new Error('Notification changed chat drafts');
         if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Lost checkout drafts');
         await page.locator('#chat-interview summary').press('Enter');
