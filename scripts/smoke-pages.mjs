@@ -314,7 +314,11 @@ async function check(path) {
         await page.goto(origin + base + path);
         await checkInterview(page, 'checkout', 'stock', 'auth');
         await checkInterview(page, 'chat', 'snapshot', 'window');
-        if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Chat changed checkout drafts');
+        await checkInterview(page, 'notification', 'wait', 'switch');
+        if (await page.inputValue('#chat-reply-snapshot') !== 'Revised snapshot' || await page.inputValue('#chat-reply-window') !== 'Revised window') throw new Error('Notification changed chat drafts');
+        if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Lost checkout drafts');
+        await page.locator('#chat-interview summary').press('Enter');
+        await page.locator('#chat-interview button:visible').press('Enter');
         await page.locator('#checkout-interview summary').press('Enter');
         await page.locator('#checkout-interview button:visible').press('Enter');
         await page.locator('#stock-lab summary').press('Enter');
