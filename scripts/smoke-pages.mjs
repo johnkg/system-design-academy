@@ -316,6 +316,10 @@ async function check(path) {
         await checkInterview(page, 'chat', 'snapshot', 'window');
         await checkInterview(page, 'notification', 'wait', 'switch');
         await checkInterview(page, 'redirect', 'refresh', 'push');
+        await checkInterview(page, 'scheduler', 'fixed', 'renew');
+        if (await page.inputValue('#redirect-reply-refresh') !== 'Revised refresh' || await page.inputValue('#redirect-reply-push') !== 'Revised push') throw new Error('Lost redirect drafts');
+        await page.locator('#redirect-interview summary').press('Enter');
+        await page.locator('#redirect-interview button:visible').press('Enter');
         if (await page.inputValue('#notification-reply-wait') !== 'Revised wait' || await page.inputValue('#notification-reply-switch') !== 'Revised switch') throw new Error('Lost notification drafts');
         await page.locator('#notification-interview summary').press('Enter');
         await page.locator('#notification-interview button:visible').press('Enter');
