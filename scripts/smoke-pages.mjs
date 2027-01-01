@@ -317,6 +317,10 @@ async function check(path) {
         await checkInterview(page, 'notification', 'wait', 'switch');
         await checkInterview(page, 'redirect', 'refresh', 'push');
         await checkInterview(page, 'scheduler', 'fixed', 'renew');
+        await checkInterview(page, 'autocomplete', 'local', 'pause');
+        if (await page.inputValue('#scheduler-reply-fixed') !== 'Revised fixed' || await page.inputValue('#scheduler-reply-renew') !== 'Revised renew') throw new Error('Lost scheduler drafts');
+        await page.locator('#scheduler-interview summary').press('Enter');
+        await page.locator('#scheduler-interview button:visible').press('Enter');
         if (await page.inputValue('#redirect-reply-refresh') !== 'Revised refresh' || await page.inputValue('#redirect-reply-push') !== 'Revised push') throw new Error('Lost redirect drafts');
         await page.locator('#redirect-interview summary').press('Enter');
         await page.locator('#redirect-interview button:visible').press('Enter');
