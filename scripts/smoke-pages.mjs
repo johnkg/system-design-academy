@@ -157,13 +157,14 @@ async function checkEvidence(page) {
   await review.locator('details p').first().waitFor({ state: 'visible' });
 }
 
-async function checkCheckoutInterview(page) {
-  const open = page.locator('#checkout-interview summary');
-  const choice = page.locator('#checkout-choice');
+async function checkInterview(page, slug, first, second) {
+  const box = page.locator(`#${slug}-interview`);
+  const open = box.locator('summary');
+  const choice = box.locator('select');
   await open.press('Enter');
-  for (const id of ['stock', 'auth']) {
+  for (const id of [first, second]) {
     await choice.press('ArrowDown');
-    const route = page.locator(`#checkout-interview [data-route="${id}"]`);
+    const route = box.locator(`[data-route="${id}"]`);
     const reply = route.locator('textarea');
     const button = route.locator('button');
     const review = route.locator('[tabindex]');
@@ -178,10 +179,10 @@ async function checkCheckoutInterview(page) {
   }
   await page.reload();
   await open.press('Enter');
-  if (await choice.inputValue() !== 'auth' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Lost authorization draft');
+  if (await choice.inputValue() !== second || await box.locator('textarea:visible').inputValue() !== 'Revised ' + second) throw new Error('Lost second draft');
   await choice.press('ArrowUp');
-  if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.isVisible('#review-stock')) throw new Error('Lost reservation draft or exposed feedback');
-  await page.locator('#checkout-interview [data-route="stock"] button').press('Enter');
+  if (await box.locator('textarea:visible').inputValue() !== 'Revised ' + first || await box.locator('[tabindex]:visible').count()) throw new Error('Lost first draft or exposed feedback');
+  await box.locator('button:visible').press('Enter');
 }
 
 async function checkRolePaths(page) {
@@ -311,7 +312,11 @@ async function check(path) {
         await page.waitForURL('**/case-studies/ai-answer-engine/#workshop');
         await page.locator('[data-workshop="ai-answer-engine"]').waitFor({ state: 'visible' });
         await page.goto(origin + base + path);
-        await checkCheckoutInterview(page);
+        await checkInterview(page, 'checkout', 'stock', 'auth');
+        await checkInterview(page, 'chat', 'snapshot', 'window');
+        if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Chat changed checkout drafts');
+        await page.locator('#checkout-interview summary').press('Enter');
+        await page.locator('#checkout-interview button:visible').press('Enter');
         await page.locator('#stock-lab summary').press('Enter');
       }
       if (path === '/case-studies/chat-system/' || path === notificationStudy) {
