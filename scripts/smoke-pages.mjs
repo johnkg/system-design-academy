@@ -157,6 +157,33 @@ async function checkEvidence(page) {
   await review.locator('details p').first().waitFor({ state: 'visible' });
 }
 
+async function checkCheckoutInterview(page) {
+  const open = page.locator('#checkout-interview summary');
+  const choice = page.locator('#checkout-choice');
+  await open.press('Enter');
+  for (const id of ['stock', 'auth']) {
+    await choice.press('ArrowDown');
+    const route = page.locator(`#checkout-interview [data-route="${id}"]`);
+    const reply = route.locator('textarea');
+    const button = route.locator('button');
+    const review = route.locator('[tabindex]');
+    if (!await route.isVisible() || await reply.inputValue() || await review.isVisible()) throw new Error('Wrong initial branch');
+    await reply.fill('   ');
+    if (await button.isEnabled()) throw new Error('Blank attempt unlocked feedback');
+    await reply.fill('My plan for ' + id);
+    await button.press('Enter');
+    await route.locator('[tabindex]:focus').waitFor({ state: 'visible' });
+    await reply.fill('Revised ' + id);
+    if (await review.isVisible()) throw new Error('Old review remained open');
+  }
+  await page.reload();
+  await open.press('Enter');
+  if (await choice.inputValue() !== 'auth' || await page.inputValue('#reply-auth') !== 'Revised auth') throw new Error('Lost authorization draft');
+  await choice.press('ArrowUp');
+  if (await page.inputValue('#reply-stock') !== 'Revised stock' || await page.isVisible('#review-stock')) throw new Error('Lost reservation draft or exposed feedback');
+  await page.locator('#checkout-interview [data-route="stock"] button').press('Enter');
+}
+
 async function checkRolePaths(page) {
   const practice = page.url();
   const role = page.locator('#practice-role');
@@ -284,6 +311,7 @@ async function check(path) {
         await page.waitForURL('**/case-studies/ai-answer-engine/#workshop');
         await page.locator('[data-workshop="ai-answer-engine"]').waitFor({ state: 'visible' });
         await page.goto(origin + base + path);
+        await checkCheckoutInterview(page);
         await page.locator('#stock-lab summary').press('Enter');
       }
       if (path === '/case-studies/chat-system/' || path === notificationStudy) {
