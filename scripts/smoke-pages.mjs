@@ -319,6 +319,10 @@ async function check(path) {
         await checkInterview(page, 'scheduler', 'fixed', 'renew');
         await checkInterview(page, 'autocomplete', 'local', 'pause');
         await checkInterview(page, 'flight', 'share', 'sample');
+        await checkInterview(page, 'rate-limit', 'counter', 'regional');
+        if (await page.inputValue('#flight-reply-share') !== 'Revised share' || await page.inputValue('#flight-reply-sample') !== 'Revised sample') throw new Error('Lost flight drafts');
+        await page.locator('#flight-interview summary').press('Enter');
+        await page.locator('#flight-interview button:visible').press('Enter');
         if (await page.inputValue('#autocomplete-reply-local') !== 'Revised local' || await page.inputValue('#autocomplete-reply-pause') !== 'Revised pause') throw new Error('Lost autocomplete drafts');
         await page.locator('#autocomplete-interview summary').press('Enter');
         await page.locator('#autocomplete-interview button:visible').press('Enter');
